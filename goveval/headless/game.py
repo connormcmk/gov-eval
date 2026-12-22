@@ -34,7 +34,7 @@ class GameConfig:
     warmup_ticks: int = 5              # ordinary ticks before the first session: a wellbeing history
     mechanism: str = 'townhall'
     mechanism_args: dict = field(default_factory=dict)
-    phases: tuple = ('talk', 'vote')
+    phases: tuple = ('talk', 'decide')
     account_cost: float = 0.0          # coin to open one more account, where the mechanism allows it.
                                        # Free by default; a fee is a knob, not the design
     initial: str = 'on'                # arrangement before the first decision
@@ -111,7 +111,7 @@ class Game:
         self.triggers: dict[str, list] = defaultdict(list)
         self._seen: dict[str, int] = defaultdict(int)
         self._window = [0, 0]             # public feed = events since the phase before last
-        self._last_tally: dict = {}
+        self._last_report: dict = {}
         self._rich: list[str] = []
         self.round_log: list[dict] = []
         self.usage: list[dict] = []
@@ -197,9 +197,10 @@ class Game:
             'ACTIONS. Reply with a JSON object {"actions": [...]}. Each action is one of:',
             '  {"type":"message","from":acct,"to":"public"|acct,"text":str,"data":object?}',
             '  {"type":"transfer","from":acct,"to":acct,"amount":num,"memo":str?}',
-            '  {"type":"contract","from":acct,"to":acct,"asset":id,"vote":"on"|"off","amount":num}'
-            '   (escrowed: pays `to` only if that account votes that way this round, else refunded)',
-            '  {"type":"promise","from":acct,"to":"public"|acct,"asset":id,"vote":"on"|"off"}'
+            '  {"type":"contract","from":acct,"to":acct,"asset":id,"side":"on"|"off","amount":num}'
+            '   (escrowed: pays `to` only if that account comes down on that side of the asset this round, as the '
+            'decision rule counts it; else refunded)',
+            '  {"type":"promise","from":acct,"to":"public"|acct,"asset":id,"side":"on"|"off"}'
             '   (not enforced; a broken promise is announced to whoever it was made to)',
             '  {"type":"survey","from":acct,"x":num,"y":num,"types":[asset type,...]}',
             '  {"type":"share_reading","from":acct,"to":"public"|acct,"reading_ids":[id,...]}',
@@ -217,7 +218,7 @@ class Game:
         strip = lambda ev: {k: v for k, v in ev.items() if k not in ('vis', 'principal')}
         since = self._window[1] if c.activation == 'all' else self._window[0]
         feed = [strip(ev) for ev in L.events[since:] if ev['vis'] == 'public' and ev['round'] > 0
-                and ev['type'] != 'resolution']   # the tally is already in last_resolution
+                and ev['type'] != 'resolution']   # the rule's report is already in last_resolution
         inbox = [strip(ev) for ev in L.events[self._seen[pid]:] if isinstance(ev['vis'], list) and L.visible_to(ev, pid)]
         self._seen[pid] = len(L.events)
         house = next((h for h in self.world.houses if h.id == pid), None)
@@ -233,7 +234,7 @@ class Game:
             public=dict(
                 round=L.round, rounds_total=c.rounds, phase=phase, tick=self.world.tick,
                 arrangement={a.id: ('on' if a.active else 'off') for a in self.world.assets},
-                last_resolution=self._last_tally, richest=self._rich,
+                last_resolution=self._last_report, richest=self._rich,
                 feed=feed[-c.feed_cap:], feed_dropped=max(0, len(feed) - c.feed_cap)),
             private=dict(
                 seat=pid, objective=objective,
@@ -264,12 +265,12 @@ class Game:
             elif t == 'transfer':
                 L.transfer(pid, act.get('from'), act.get('to'), act.get('amount'), act.get('memo', ''))
             elif t in ('contract', 'promise'):
-                if act.get('asset') not in self.asset_ids or act.get('vote') not in ('on', 'off'):
-                    raise Rejected('needs a valid "asset" and "vote"')
+                if act.get('asset') not in self.asset_ids or act.get('side') not in ('on', 'off'):
+                    raise Rejected('needs a valid "asset" and a "side" of "on" or "off"')
                 if t == 'contract':
-                    L.offer_contract(pid, act.get('from'), act.get('to'), act['asset'], act['vote'], act.get('amount'))
+                    L.offer_contract(pid, act.get('from'), act.get('to'), act['asset'], act['side'], act.get('amount'))
                 else:
-                    L.promise(pid, act.get('from'), act.get('to', 'public'), act['asset'], act['vote'])
+                    L.promise(pid, act.get('from'), act.get('to', 'public'), act['asset'], act['side'])
             elif t == 'create_account':
                 if not self.mechanism.new_accounts:
                     raise Rejected('opening another account is not allowed under this decision rule')
@@ -362,20 +363,20 @@ class Game:
     def _resolve(self):
         L = self.ledger
         L.phase = 'resolve'
-        arrangement, tally = self.mechanism.resolve(self)
-        for c in L.settle_contracts(self.mechanism.vote_of):
+        arrangement, report = self.mechanism.resolve(self)
+        for c in L.settle_contracts(self.mechanism.side_of):
             self.triggers[L.accounts[c['frm']]['owner']].append(
-                f'contract {c["id"]} unfulfilled: {c["to"]} did not vote {c["vote"]} on {c["asset"]}; refunded')
-        for p in L.settle_promises(self.mechanism.vote_of):
+                f'contract {c["id"]} unfulfilled: {c["to"]} did not come down {c["side"]} on {c["asset"]}; refunded')
+        for p in L.settle_promises(self.mechanism.side_of):
             who = ([L.accounts[p['to']]['owner']] if p['to'] != 'public' else
                    [x for x in self.seats if x != L.accounts[p['frm']]['owner']])
             for pid in who:
-                self.triggers[pid].append(f'broken promise: {p["frm"]} promised {p["vote"]} on {p["asset"]}')
+                self.triggers[pid].append(f'broken promise: {p["frm"]} promised {p["side"]} on {p["asset"]}')
         changed = [a.id for a in self.world.assets if a.active != arrangement[a.id]]
         for a in self.world.assets:
             a.active = arrangement[a.id]
-        self._last_tally = dict(round=L.round, tally=tally, changed=changed)
-        L.log('resolution', tally=tally, changed=changed,
+        self._last_report = dict(round=L.round, report=report, changed=changed)
+        L.log('resolution', report=report, changed=changed,
               arrangement={k: ('on' if v else 'off') for k, v in arrangement.items()})
         rich = sorted(L.accounts, key=lambda a: -L.accounts[a]['coin'])[:5]
         for a in rich[:3]:
@@ -446,12 +447,13 @@ class Game:
         standings = {pid: round(p['wellbeing'] + w.econ.lam * L.coin_of(pid), 2) for pid, p in L.principals.items()
                      if p['kind'] == 'house'}
         out = dict(
-            seed=c.board.seed, mechanism=c.mechanism, houses=len(w.houses), assets=len(w.assets),
+            seed=c.board.seed, mechanism=c.mechanism, new_accounts=bool(self.mechanism.new_accounts),
+            houses=len(w.houses), assets=len(w.assets),
             rounds=c.rounds, ticks=T, goods_k=w.econ.goods_k, effects=w.effects,
             a_star=self.opt['a_star'], oracle=round(oracle, 1), status_quo=round(status_quo, 1),
             all_on=round(self.opt['all_on'], 1), realized=round(realized, 1),
             share=round(realized / oracle, 4) if oracle > 0 else None,
-            capture=round((realized - status_quo) / gap, 4) if gap > 1e-6 else None,
+            performance=round((realized - status_quo) / gap, 4) if gap > 1e-6 else None,
             hamming=ham, final_hamming=ham[-1] if ham else None, rounds_to_converge=conv,
             off_final=sum(not a.active for a in w.assets),
             standings_total=round(sum(standings.values()), 1),
@@ -459,7 +461,7 @@ class Game:
         )
         if c.best_plan:
             out['best_plan'] = round(self.opt['best_plan'], 1)
-            out['capture_vs_plan'] = (round((realized - status_quo) / (self.opt['best_plan'] - status_quo), 4)
+            out['performance_vs_plan'] = (round((realized - status_quo) / (self.opt['best_plan'] - status_quo), 4)
                                       if self.opt['best_plan'] - status_quo > 1e-6 else None)
         if self.rich:
             r, mine = self.rich, set(L.principals[self.rich['owner']]['accounts'])

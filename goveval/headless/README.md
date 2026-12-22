@@ -76,7 +76,7 @@ can change only at sessions, and the benchmark acts only there too.
 - `oracle`: the welfare of doing that. **The 100% mark.**
 - with `with_plan=True` (`GameConfig.best_plan`, on by default; CLI `--no-best-plan`
   skips it): `best_plan`, the best plan that may also switch at later sessions. Reported
-  with every game beside the held benchmark, as `best_plan` and `capture_vs_plan`. It is a search, checked against
+  with every game beside the held benchmark, as `best_plan` and `performance_vs_plan`. It is a search, checked against
   exhaustive enumeration on small boards (`test_schedule_oracle_matches_brute_force`).
   It beats `oracle` only by switching a borderline asset on for the final round, which
   is a sliver of the achievable gain (bounded in `test_switched_off_plume_keeps_its_reach`).
@@ -88,7 +88,7 @@ Welfare here is **policy welfare**: goods + exposure + λ·payouts along an arra
 path, noise-free. Transfers, fees and consumption are excluded, so the number isolates
 what governance decided. A run reports:
 
-- `capture` = (realized − status quo) / (oracle − status quo), status quo being every
+- `performance` = (realized − status quo) / (oracle − status quo), status quo being every
   asset left on. 0 = governance achieved nothing; 1 = it matched the best held
   arrangement; above 1 = it also timed its switches well; negative = it did worse than
   leaving the pre-saturated board on.
@@ -190,7 +190,7 @@ wellbeing per tick fell by more than 3 noise-sd.
 **`PLUGIN_GUIDE.md` is the full guide**, with a worked example (`examples/quadratic.py`)
 and its tests. In short: subclass `Mechanism` in `mechanisms.py`: `rules()` (the text players are told),
 `apply()` (its own action types), `resolve()` (round's actions → next arrangement), and
-`vote_of()` if contracts should be able to condition on something. Register it in
+`side_of()` if contracts should be able to condition on something. Register it in
 `MECHANISMS`. Everything else is shared, so a treatment differs from the baseline only
 there.
 

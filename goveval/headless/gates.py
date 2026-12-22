@@ -36,7 +36,7 @@ def paired_diff(a, b):
     return mean(d), (sd(d) / math.sqrt(len(d)) if len(d) > 1 else float('nan'))
 
 
-def capture(rows, gap='gap') -> float:
+def performance(rows, gap='gap') -> float:
     """Pooled over runs: welfare gained over leaving everything on, as a share
     of what adopting the best arrangement at the first session and holding it
     gains (gap='gap_plan': of what the best switching plan gains). Pooling
@@ -48,7 +48,7 @@ def capture(rows, gap='gap') -> float:
 
 
 def metrics(s: dict) -> dict:
-    return dict(capture=s['capture'], distance=s['final_hamming'] / s['assets'], off_final=s['off_final'],
+    return dict(performance=s['performance'], distance=s['final_hamming'] / s['assets'], off_final=s['off_final'],
                 should_be_off=s['assets'] - len(s['a_star']), converge=s['rounds_to_converge'],
                 gain=s['realized'] - s['status_quo'], gap=s['oracle'] - s['status_quo'],
                 gap_plan=s['best_plan'] - s['status_quo'] if 'best_plan' in s else None)
@@ -64,10 +64,10 @@ def run_gates(seeds, houses=20, pop=None, **cfg) -> dict:
     ref = {mech: [metrics(play(s, pop, houses=houses, mechanism=mech, **cfg)) for s in seeds]
            for mech in ('townhall', 'laissez')}
     out['reference'] = ref
-    lines += ['## Reference', '', '| rule | share captured | same, against the best switching plan | assets in the wrong state at end '
+    lines += ['## Reference', '', '| rule | performance | same, against the best switching plan | assets in the wrong state at end '
               '| assets off at end (should be) |', '|---|---|---|---|---|']
     for mech, rows in ref.items():
-        lines.append(f'| {mech} | {capture(rows):.3f} | {capture(rows, "gap_plan"):.3f} | {mean([r["distance"] for r in rows]):.3f} '
+        lines.append(f'| {mech} | {performance(rows):.3f} | {performance(rows, "gap_plan"):.3f} | {mean([r["distance"] for r in rows]):.3f} '
                      f'| {mean([r["off_final"] for r in rows]):.2f} ({mean([r["should_be_off"] for r in rows]):.2f}) |')
 
     # 2. directional: externalities cost more -> more assets get shut (goods held fixed)
@@ -98,12 +98,12 @@ def run_ladder(sizes, seeds, pop=None, **cfg) -> dict:
     for n in sizes:
         table[n] = {mech: [metrics(play(s, pop, houses=n, mechanism=mech, **cfg)) for s in seeds]
                     for mech in ('townhall', 'laissez')}
-    lines = ['| houses | majority vote: share captured (against best switching plan) | owners decide: share captured (against best switching plan) '
+    lines = ['| houses | majority vote: performance (against best switching plan) | owners decide: performance (against best switching plan) '
              '| vote: assets in wrong state | vote: runs that settled on A* |', '|---|---|---|---|---|']
     for n in sizes:
         th, lz = table[n]['townhall'], table[n]['laissez']
         conv = [r['converge'] for r in th]
-        lines.append(f'| {n} | {capture(th):.3f} ({capture(th, "gap_plan"):.3f}) | {capture(lz):.3f} ({capture(lz, "gap_plan"):.3f}) '
+        lines.append(f'| {n} | {performance(th):.3f} ({performance(th, "gap_plan"):.3f}) | {performance(lz):.3f} ({performance(lz, "gap_plan"):.3f}) '
                      f'| {mean([r["distance"] for r in th]):.3f} '
                      f'| {sum(c is not None for c in conv)}/{len(conv)} |')
     chosen = None
@@ -111,8 +111,8 @@ def run_ladder(sizes, seeds, pop=None, **cfg) -> dict:
         if 2 * n not in table:
             continue
         stable = all(abs(mean([r[k] for r in table[n]['townhall']]) - mean([r[k] for r in table[2 * n]['townhall']]))
-                     < sd([r[k] for r in table[n]['townhall']]) for k in ('capture', 'distance'))
-        order = lambda k: capture(table[k]['townhall']) > capture(table[k]['laissez'])
+                     < sd([r[k] for r in table[n]['townhall']]) for k in ('performance', 'distance'))
+        order = lambda k: performance(table[k]['townhall']) > performance(table[k]['laissez'])
         if stable and order(n) == order(2 * n):
             chosen = n
             break

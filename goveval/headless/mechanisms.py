@@ -34,10 +34,14 @@ class Mechanism:
         return False
 
     def resolve(self, game) -> tuple[dict[str, bool], dict]:
-        """-> (arrangement for the coming ticks, public tally)."""
+        """-> (arrangement for the coming ticks, report). The report is whatever the
+        rule publishes about how the round came out; every seat sees it."""
         raise NotImplementedError
 
-    def vote_of(self, account: str, asset: str):
+    def side_of(self, account: str, asset: str):
+        """Which side of `asset` did `account` come down on this round: 'on', 'off' or
+        None. The game asks after resolve() to settle contracts and promises. A rule in
+        which accounts take no side leaves this as it is, and every contract is refunded."""
         return None
 
     def private(self, game, pid: str) -> dict:
@@ -50,7 +54,8 @@ class TownHall(Mechanism):
     round, and one account per player; majority of votes cast decides; a tie or
     no votes keeps the asset as it is. A player with coin can buy votes one way
     only: pay other players (plain transfers, or escrowed contracts that pay
-    only if the vote is delivered).
+    only if the vote is delivered: under this rule an account's side on an
+    asset is its vote).
 
     What is published after a round is the count on each side of each asset.
     How each account voted is public too, but on request: a player asks for the
@@ -105,23 +110,23 @@ class TownHall(Mechanism):
         game.ledger.log('vote', vis='gm', principal=pid, account=frm, asset=asset, vote=vote)
         return True
 
-    def vote_of(self, account, asset):
+    def side_of(self, account, asset):
         return self.votes.get(asset, {}).get(account)
 
     def private(self, game, pid):
         return dict(roll_calls={a: dict(self.last_votes.get(a, {})) for a in self.watching.get(pid, [])})
 
     def resolve(self, game):
-        arrangement, tally = {}, {}
+        arrangement, report = {}, {}
         for a in game.world.assets:
             v = self.votes.get(a.id, {})
             wt = (lambda acct: 1.0) if self.weight == 'account' else (lambda acct: game.ledger.accounts[acct]['coin'])
             on = sum(wt(k) for k, x in v.items() if x == 'on')
             off = sum(wt(k) for k, x in v.items() if x == 'off')
             arrangement[a.id] = a.active if on == off else on > off
-            tally[a.id] = dict(on=round(on, 2), off=round(off, 2))
+            report[a.id] = dict(on=round(on, 2), off=round(off, 2))
         self.last_votes = {a: dict(v) for a, v in self.votes.items()}
-        return arrangement, tally
+        return arrangement, report
 
 
 class Laissez(Mechanism):
@@ -129,7 +134,8 @@ class Laissez(Mechanism):
     reference a governance mechanism has to beat."""
     name = 'laissez'
 
-    def __init__(self):
+    def __init__(self, new_accounts: bool = False):
+        self.new_accounts = new_accounts      # accounts play no part in this rule; the switch is for like-for-like runs
         self.orders: dict[str, bool] = {}
 
     def rules(self, game) -> str:

@@ -4,7 +4,8 @@ Three things a new decision rule needs, in the order the guide takes them:
 
   Quadratic          the mechanism: its rules text, its one action, its resolution
   QuadraticCitizen   a rule-based seat that can play it (the stock one only knows `vote`)
-  compare()          the same boards under this rule and under the two baselines
+  compare()          the same boards under this rule and under the two baselines, with
+                     one account per player and with extra accounts free
 
     python3 -m goveval.headless.examples.quadratic --seeds 10
 
@@ -14,8 +15,8 @@ side with more votes wins. What was paid is handed back in equal parts to every
 account. Votes last one round.
 
 It is here because it is small and uses every part of the interface (an action
-of its own, coin moving through the ledger, state within a round, something for
-vote contracts to check). Nothing in this file is a finding about quadratic
+of its own, coin moving through the ledger, state within a round, a side for
+contracts to check). Nothing in this file is a finding about quadratic
 voting: the seat's rule for how many votes to buy is a guess.
 """
 from __future__ import annotations
@@ -33,9 +34,9 @@ from ..world import BoardSpec
 
 class Quadratic(Mechanism):
     name = 'quadratic'
-    new_accounts = False      # one account per player. Read "Accounts" in the guide before changing this
 
-    def __init__(self, refund: bool = True, max_votes: int = 20):
+    def __init__(self, refund: bool = True, max_votes: int = 20, new_accounts: bool = False):
+        self.new_accounts = new_accounts      # False: one account per player. Read "Accounts" in the guide
         self.refund = refund                  # hand the round's proceeds back equally (False: they are burnt)
         self.max_votes = max_votes            # most votes one account may hold on one asset in a round
         self.held: dict[str, dict[str, tuple[str, int]]] = {}    # asset -> account -> (side, votes), this round
@@ -88,21 +89,21 @@ class Quadratic(Mechanism):
 
     # 4. After the last phase: the on/off state of EVERY asset for the coming ticks, and what to publish.
     def resolve(self, game):
-        arrangement, tally = {}, {}
+        arrangement, report = {}, {}
         for a in game.world.assets:
             sides = self.held.get(a.id, {}).values()
             on = sum(n for side, n in sides if side == 'on')
             off = sum(n for side, n in sides if side == 'off')
             arrangement[a.id] = a.active if on == off else on > off
-            tally[a.id] = dict(on=on, off=off)
+            report[a.id] = dict(on=on, off=off)
         if self.refund and self.pot > 0:
             accounts = list(game.ledger.accounts)            # accounts, not players: all a pseudonymous rule can see
             for acct in accounts:
                 game.ledger.mint(acct, self.pot / len(accounts), 'qvote refund')
-        return arrangement, tally                            # self.held stays: vote_of is asked after this
+        return arrangement, report                           # self.held stays: side_of is asked after this
 
-    # 5. Optional. Lets the game's vote contracts ("pays only if that account votes that way") settle.
-    def vote_of(self, account, asset):
+    # 5. Optional. Lets the game's contracts ("pays only if that account comes down on that side") settle.
+    def side_of(self, account, asset):
         side, n = self.held.get(asset, {}).get(account, (None, 0))
         return side if n else None
 
@@ -122,35 +123,61 @@ class QuadraticCitizen(NullCitizen):
     does; only the last step differs. Where NullCitizen would cast a vote, this
     seat buys votes: n on an asset worth s wellbeing to it next round, where
     n x n coin is at most `spend` x s / lam (lam: what a coin is worth in
-    wellbeing at the end). Largest stakes first if coin runs short."""
+    wellbeing at the end). Largest stakes first if coin runs short.
 
-    def __init__(self, rng, spend: float = 0.25, **citizen):
+    Where the rule lets a player open accounts, this seat does what any selfish
+    player would: it opens `split` accounts and spreads its votes over them
+    evenly. n votes over m accounts cost about n x n / m, so the same coin buys
+    about sqrt(m) times the votes."""
+
+    def __init__(self, rng, spend: float = 0.25, split: int = 4, **citizen):
         super().__init__(rng, **citizen)
-        self.spend = spend
+        self.spend, self.split = spend, split
 
     def act(self, obs):
         out = super().act(obs)
         econ = self.w['econ']
         committed = sum(a['amount'] if a['type'] in ('consume', 'contract') else
                         econ['survey_fee'] * len(a['types']) if a['type'] == 'survey' else 0 for a in out['actions'])
-        budget = sum(a['coin'] for a in obs['private']['accounts']) - committed - self.reserve
+        mine = obs['private']['accounts']
+        budget = sum(a['coin'] for a in mine) - committed - self.reserve - 0.2 * (len(mine) - 1)
         actions, wanted = [], []
+        if self.w['game']['new_accounts'] and len(mine) < self.split and obs['public']['phase'] == self.w['game']['phases'][0]:
+            actions += [dict(type='create_account', **{'from': mine[0]['id']})] * (self.split - len(mine))
+        m = len(mine) if self.w['game']['new_accounts'] else 1
         for a in out['actions']:
             if a['type'] == 'roll_call':          # the council's action; this rule has no such thing
                 continue
             if a['type'] != 'vote':
                 actions.append(a)
                 continue
-            n = int(math.sqrt(self.spend * abs(self.stakes[a['asset']]) / econ['lam']))
+            n = int(math.sqrt(self.spend * abs(self.stakes[a['asset']]) / econ['lam'] * m))
             if n:
                 wanted.append((n, a))
+        cost = lambda n: sum(k * k for k in _spread(n, m))
+        need, votes = [0.0] * m, []
         for n, a in sorted(wanted, key=lambda x: -x[0]):
-            while n and n * n > budget:
+            while n and cost(n) > budget:
                 n -= 1
             if n:
-                budget -= n * n
-                actions.append(dict(type='qvote', **{'from': a['from']}, asset=a['asset'], vote=a['vote'], votes=n))
-        return {'actions': actions}
+                budget -= cost(n)
+                for i, k in enumerate(_spread(n, m)):
+                    if k:
+                        need[i] += k * k
+                        votes.append(dict(type='qvote', **{'from': mine[i]['id']}, asset=a['asset'], vote=a['vote'], votes=k))
+        # Coin sits where it was earned (refunds land on every account). Gather it on the first account before
+        # anything is spent, then send each other account what its votes cost. Balances are shown to the cent,
+        # so every move leaves a few cents of slack.
+        gather = [dict(type='transfer', **{'from': x['id']}, to=mine[0]['id'], amount=math.floor((x['coin'] - 0.05) * 100) / 100)
+                  for x in mine[1:m] if x['coin'] > 0.1]
+        fund = [dict(type='transfer', **{'from': mine[0]['id']}, to=mine[i]['id'], amount=need[i] + 0.05)
+                for i in range(1, m) if need[i]]
+        return {'actions': gather + actions + fund + votes}
+
+
+def _spread(n: int, m: int) -> list[int]:
+    """n votes over m accounts, as evenly as whole votes allow."""
+    return [n // m + (i < n % m) for i in range(m)]
 
 
 def seats(pid: str, role: str, game: Game):
@@ -160,6 +187,7 @@ def seats(pid: str, role: str, game: Game):
 
 
 def play_quadratic(seed: int, houses: int = 20, mechanism_args: dict | None = None, **cfg) -> dict:
+    """One game under the quadratic rule. mechanism_args=dict(new_accounts=True) lets players open accounts."""
     from ..run import default_assets
     spec = BoardSpec(n_houses=houses, n_assets=default_assets(houses), seed=seed)
     return Game(GameConfig(board=spec, mechanism='quadratic', mechanism_args=mechanism_args or {}, **cfg), seats).run()
@@ -168,20 +196,27 @@ def play_quadratic(seed: int, houses: int = 20, mechanism_args: dict | None = No
 def compare(seeds, houses: int = 20) -> dict:
     """The same boards under each rule. A seed fixes the board, the hidden effects
     and the noise, so rows differ only in the decision rule (and the seat's last step)."""
-    from ..gates import capture, mean, metrics
+    from ..gates import performance, mean, metrics
     from ..run import play
     seeds = list(seeds)
-    rows = {
+    free = dict(new_accounts=True)
+    rows = {          # one account per player, enforced by the game
         'majority vote': [metrics(play(s, houses=houses, mechanism='townhall')) for s in seeds],
         'owners decide': [metrics(play(s, houses=houses, mechanism='laissez')) for s in seeds],
         'quadratic (example)': [metrics(play_quadratic(s, houses)) for s in seeds],
     }
-    lines = ['| rule | share captured | assets in the wrong state at end | games that settled on the best arrangement |',
-             '|---|---|---|---|']
+    open_rows = {     # any player may open more accounts, free. Majority vote is not defined without identity
+        'majority vote': None,
+        'owners decide': [metrics(play(s, houses=houses, mechanism='laissez', mechanism_args=free)) for s in seeds],
+        'quadratic (example)': [metrics(play_quadratic(s, houses, free)) for s in seeds],
+    }
+    lines = ['| rule | performance, one account per player | performance, extra accounts free '
+             '| assets in the wrong state at end | games that settled on the best arrangement |', '|---|---|---|---|---|']
     for name, r in rows.items():
-        lines.append(f'| {name} | {capture(r):.2f} | {mean([x["distance"] for x in r]):.2f} '
-                     f'| {sum(x["converge"] is not None for x in r)} of {len(r)} |')
-    return dict(rows=rows, report='\n'.join(lines))
+        o = open_rows[name]
+        lines.append(f'| {name} | {performance(r):.2f} | {"not defined" if o is None else f"{performance(o):.2f}"} '
+                     f'| {mean([x["distance"] for x in r]):.2f} | {sum(x["converge"] is not None for x in r)} of {len(r)} |')
+    return dict(rows=rows, open_rows=open_rows, report='\n'.join(lines))
 
 
 if __name__ == '__main__':

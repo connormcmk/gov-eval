@@ -53,13 +53,13 @@ Subclass `Mechanism` (`mechanisms.py`). One instance is created per game.
 | member | when it is called | what it does |
 |---|---|---|
 | `name` | | the key the rule is registered and reported under |
-| `new_accounts` | | `True` if a player may open more accounts under your rule. See "Accounts" |
+| `new_accounts` | | `True` if a player may hold more than one account under your rule; `False` if the game should enforce one each for you, which is an assumption your results then rest on. See "Accounts" |
 | `__init__(**args)` | once | your parameters, passed from `GameConfig.mechanism_args` |
 | `rules(game)` | once, at the start | the text every player is given about your rule, including the exact JSON of each action |
 | `begin_round(game)` | before each round's first phase | reset whatever lasts one round |
 | `apply(game, pid, act)` | once per action a player sends that the game does not know | return `False` if the action is not yours; raise `Rejected` if it is yours but illegal; otherwise change your state and return `True` |
-| `resolve(game)` | once per round, after the last phase | return `(arrangement, tally)`: `arrangement` maps **every** asset id to `True` (on) or `False`; `tally` is whatever you want published |
-| `vote_of(account, asset)` | after `resolve` | optional. `'on'`, `'off'` or `None`: how that account came down on that asset this round. See "Vote contracts" |
+| `resolve(game)` | once per round, after the last phase | return `(arrangement, report)`: `arrangement` maps **every** asset id to `True` (on) or `False`; `report` is whatever your rule publishes about how the round came out (counts, prices, weights, or nothing) |
+| `side_of(account, asset)` | after `resolve` | optional. `'on'`, `'off'` or `None`: which side of that asset the account came down on this round, however your rule expresses that (a vote, a bid, a stake). See "Bribery" |
 | `private(game, pid)` | each time a seat is shown the game | optional. Extra keys for that seat's private view |
 
 Register it by adding it to the table: `MECHANISMS['yours'] = Yours`. Your module can do
@@ -67,17 +67,25 @@ that itself when imported, so nothing in the engine needs editing.
 
 ### The order of a round
 
+This is the game's loop. It is the same for every rule and assumes nothing about how
+yours decides, only that it decides once per round.
+
 1. `begin_round`
-2. For each phase (by default `talk`, then `vote`): every seat is shown the same snapshot
-   and replies with a list of actions. The replies are then applied one seat at a time,
-   in random order. Any action is legal in any phase. A seat may send at most (number of
-   assets + 40) actions per phase.
+2. For each phase (by default two, labelled `talk` and `decide`): every seat is shown the
+   same snapshot and replies with a list of actions. The replies are then applied one
+   seat at a time, in random order, and each action the game does not know is handed to
+   your `apply`. The labels mean nothing to the game: any action is legal in any phase.
+   Two phases exist so that players can react to each other once before the round
+   closes. A seat may send at most (number of assets + 40) actions per phase.
 3. `resolve`
-4. The game settles vote contracts and promises by asking `vote_of`. **So do not clear
-   your round's state in `resolve`.** Clear it in `begin_round`.
-5. The arrangement is applied, and the tally is published to every seat as
-   `public.last_resolution.tally`.
+4. The game settles contracts and promises by asking `side_of`. **So do not clear your
+   round's state in `resolve`.** Clear it in `begin_round`.
+5. The arrangement is applied, and your report is published to every seat as
+   `public.last_resolution.report`.
 6. Five ticks run.
+
+What the loop does fix: decisions come in rounds, and each round ends with every asset
+either on or off. See "Does your mechanism fit?" above.
 
 ### What you may use from `game`
 
@@ -153,18 +161,18 @@ actions; the test file sends eight kinds and checks that none of them costs anyt
 
 ```python
 def resolve(self, game):
-    arrangement, tally = {}, {}
+    arrangement, report = {}, {}
     for a in game.world.assets:
         sides = self.held.get(a.id, {}).values()
         on = sum(n for side, n in sides if side == 'on')
         off = sum(n for side, n in sides if side == 'off')
         arrangement[a.id] = a.active if on == off else on > off
-        tally[a.id] = dict(on=on, off=off)
+        report[a.id] = dict(on=on, off=off)
     if self.refund and self.pot > 0:
         accounts = list(game.ledger.accounts)          # accounts, not players
         for acct in accounts:
             game.ledger.mint(acct, self.pot / len(accounts), 'qvote refund')
-    return arrangement, tally
+    return arrangement, report
 ```
 
 The refund goes to accounts because accounts are all a pseudonymous rule can see. Whether
@@ -172,35 +180,46 @@ that is safe depends on the next section.
 
 ## Accounts: say what your rule assumes about identity
 
-`new_accounts` is a declaration about your mechanism. Players are told it in the rules, and you
-should state it with every result.
+Accounts are always pseudonymous: nobody, your rule included, is told which player is
+behind one. `new_accounts` settles a different question, whether a player can be behind
+several.
 
-- `False`: the game enforces one account per player for you. This stands in for a
-  working identity system. The majority-vote baseline runs this way; the only way to get
-  more votes there is to pay other players for theirs.
+- `False`: the game enforces one account per player for you. That is a working identity
+  system, handed to your rule for nothing. The majority-vote baseline runs this way, and
+  is not defined any other way; the only way to get more votes there is to pay other
+  players for theirs.
 - `True`: any player may open more accounts, at no cost by default. Use this if your
   mechanism claims to hold up without knowing who is who.
 
-The example ships with `False`, and the test `test_extra_accounts_make_votes_cheap` shows
-why the choice matters: with it set to `True`, a player who wants four votes on an asset
-opens three more accounts and pays 4 coin instead of 16. The equal refund per account
-would be farmed the same way.
+**A result earned with `False` and a result earned with `True` are not answers to the
+same question**, and must not be set side by side as if they were. Every run's summary
+records `new_accounts`, and the comparison below gives each rule one column per setting.
 
-Neither setting is the right one in general. What matters is that the setting matches
-what your mechanism would face where you mean to use it.
+The example shows the size of the difference. The test `test_extra_accounts_make_votes_cheap`
+has a player who wants four votes on an asset open three more accounts and pay 4 coin
+instead of 16; the equal refund per account is farmed the same way. Played by seats that
+all do this, the example's performance falls from 0.75 to 0.66 (table below).
 
-## Vote contracts
+Neither setting is right in general. What matters is that the setting matches what your
+mechanism would face where you mean to use it, and that the reader of your result is
+told which one it was.
 
-The game gives every player a way to pay for votes: a contract that holds coin in escrow
-and pays another account only if that account "votes that way this round", otherwise
-refunds. It is how bribery is made possible under every rule. The game decides whether a
-contract was honoured by calling your `vote_of(account, asset)`.
+## Bribery
 
-- If your rule has something that counts as coming down on one side of an asset, return
-  it. In the example, an account that bought at least one vote "off" has voted off.
-- If you leave `vote_of` out, every contract is refunded. Bribes then have to be plain
-  transfers, on trust. That is a legitimate property of a mechanism, but say so when you
-  report, because it removes one attack by construction.
+Bribery belongs to the game, not to your rule, and a rule cannot switch it off. Every
+player can make plain transfers, and can offer a **contract**: coin held in escrow that
+pays another account only if that account comes down on a named side of a named asset
+this round, and is refunded otherwise. The game decides whether a contract was honoured
+by calling your `side_of(account, asset)`.
+
+- If your rule has something that counts as coming down on one side of an asset (a vote,
+  a bid, a stake), return it. In the example, an account that bought at least one vote
+  "off" has come down "off".
+- If accounts take no side under your rule (a lottery, a price nobody is tied to), leave
+  `side_of` out. Every contract is then refunded, and bribes have to be plain transfers,
+  on trust. That is a legitimate property of a mechanism, but say so when you report: it
+  removes the enforceable bribe by construction, so "nobody was bribed" is not then
+  evidence that the rule resists bribery.
 
 ## Seats: who plays your rule
 
@@ -263,21 +282,30 @@ seeds and the rows differ only in the rule (and in the last step of the seat).
 python3 -m goveval.headless.examples.quadratic --seeds 10
 ```
 
-| rule | share captured | assets in the wrong state at end | games that settled on the best arrangement |
-|---|---|---|---|
-| majority vote | 0.67 | 0.14 | 2 of 10 |
-| owners decide | 0.73 | 0.17 | 3 of 10 |
-| quadratic (example) | 0.75 | 0.17 | 3 of 10 |
+| rule | performance, one account per player | performance, extra accounts free | assets in the wrong state at end | games that settled on the best arrangement |
+|---|---|---|---|---|
+| majority vote | 0.67 | not defined | 0.14 | 2 of 10 |
+| owners decide | 0.73 | 0.73 | 0.17 | 3 of 10 |
+| quadratic (example) | 0.75 | 0.66 | 0.17 | 3 of 10 |
 
-Ten boards of 20 houses and 10 assets, rule-based selfish seats, no attacker. **The
-quadratic row says nothing about quadratic voting.** It is there to show the output. Its
-seat's buying rule is a guess and was never tuned.
+Ten boards of 20 houses and 10 assets, rule-based selfish seats, no attacker. The last
+two columns are for one account per player.
+
+Read the two performance columns separately. In the first the game guarantees one
+account per player, so a rule is being scored with an identity system it did not have to
+provide. In the second any player may open accounts for free, and the example's seat
+does: each player spreads its votes over four accounts. Majority vote has no figure
+there because one account, one vote is what it is. Owners decide scores the same in both
+because accounts play no part in it.
+
+**The quadratic row says nothing about quadratic voting.** It is there to show the
+output. Its seat's buying rule is a guess and was never tuned.
 
 How to read the columns:
 
-- **Share captured.** The **best arrangement** is the set of assets that gives the most
+- **Performance.** The **best arrangement** is the set of assets that gives the most
   total welfare if switched to at the first round and held; the game computes it exactly
-  and no player is told it. Share captured is the welfare a run gained over leaving every
+  and no player is told it. Performance is the welfare a run gained over leaving every
   asset on, divided by what the best arrangement gains, pooled over boards. 0 means the
   rule achieved nothing, 1 means it matched the best arrangement, and it is negative when
   the rule did worse than leaving everything alone.
@@ -287,10 +315,10 @@ How to read the columns:
 
 Welfare here counts the goods, the externalities and the payouts that follow from which
 assets ran. It leaves out transfers between players, fees and consumption. So coin your
-rule burns does not lower share captured; it shows up in `standings_total`, the sum of
+rule burns does not lower performance; it shows up in `standings_total`, the sum of
 every player's final standing, which each run also reports.
 
-Each run returns a summary with these and more (`capture`, `hamming` per round,
+Each run returns a summary with these and more (`performance`, `hamming` per round,
 `rounds_to_converge`, `off_final`, `standings_total`, `events`), and writes a full event
 log if you pass `runlog=`.
 
@@ -303,7 +331,9 @@ log if you pass `runlog=`.
 - [ ] `resolve` returns every asset id, and a game run twice with the same seed gives the
       same summary.
 - [ ] Your rule reads nothing from the hidden truth and does not link accounts.
-- [ ] You state `new_accounts`, whether `vote_of` is implemented, and what your seats do.
+- [ ] Every figure is given with its `new_accounts` setting, and compared only with figures
+      earned under the same one. You also state whether `side_of` is implemented and what
+      your seats do, including whether they open accounts when they may.
 - [ ] Coin is accounted for: everything your rule takes is burnt, held, or paid out by a
       rule the players were told.
 
@@ -317,6 +347,8 @@ log if you pass `runlog=`.
   `rich_owner` block of the summary describes a rich player who does not fight.
 - **The validity checks and the size ladder** (`run gates`, `run ladder`) compare the two
   baselines only. Use `compare()` in the example as the pattern for your own.
-- **The replay viewer** shows `vote` and `set_asset` actions on its agent cards. A rule's
-  own events are in the run log but are not drawn.
-- **Model-played seats have been run once**, in a six-house game. Expect rough edges.
+- **The replay viewer** is built around the two baselines: its agent cards show `vote`
+  and `set_asset` actions, and its session panel expects a report of counts on each
+  side. A rule's own events are in the run log but are not drawn.
+- **Model-played seats have been run twice**, most recently in an eight-house game that
+  is in the viewer. Expect rough edges.

@@ -31,26 +31,30 @@ A decision rule is good to the extent that the group ends up running the right s
 | Each board is tuned so that some assets should be off and some on | Neither "keep everything" nor "shut everything" is right |
 | The decision rule is a plug-in. The board, the money, the players and the score are shared | Two rules run on the same seed differ only in the rule |
 | Accounts are pseudonymous, and each rule declares whether a player may open more | A rule states what it assumes about identity instead of leaving it implicit |
-| Votes can be bought with escrowed contracts | Bribery is available under every rule, so resisting it has to be earned |
+| Bribes can be made enforceable: coin in escrow that pays only if the other account comes down on the agreed side | Bribery belongs to the game and is available under every rule, so resisting it has to be earned |
 
 ## What is measured
 
 | property | how |
 |---|---|
-| Finds the right arrangement | **Share captured**: the welfare a game gained over leaving every asset on, divided by what the best arrangement gains. 0 means the rule achieved nothing, 1 means it matched the best arrangement, negative means it did worse than doing nothing |
+| Finds the right arrangement | **Performance**: the welfare a game gained over leaving every asset on, divided by what the best arrangement gains. 0 means the rule achieved nothing, 1 means it matched the best arrangement, negative means it did worse than doing nothing |
 | Gets there and stays | Assets in the wrong state after each round; the round from which the arrangement stays right |
 | Withstands concentrated money | `rich_owner`: the most harmful asset is given an absentee owner with a large balance. Reported: whether its asset stayed on, for what share of the game, and what it spent |
-| Withstands made-up identities | `new_accounts`, declared per rule. Where a rule allows extra accounts they are free by default |
+| Withstands made-up identities | `new_accounts`, declared per rule and recorded with every result. `False`: the game enforces one account per player, which gives the rule an identity system for free. `True`: extra accounts are free. Figures are compared only within one setting |
 | Holds as the board grows | `run ladder`: the same comparison at increasing numbers of houses, and the smallest size at which results stop moving |
 | The test itself responds as it should | `run gates`: make externalities cost more and more assets should end off |
 
 Two baselines are included. On ten boards of 20 houses, with rule-based selfish players
 and no attacker:
 
-| rule | share captured |
-|---|---|
-| majority vote (one account and one vote per player) | 0.67 |
-| owners decide (no collective decision) | 0.73 |
+| rule | performance, one account per player | performance, extra accounts free |
+|---|---|---|
+| majority vote (one account and one vote per player) | 0.67 | not defined |
+| owners decide (no collective decision) | 0.73 | 0.73 |
+
+Majority vote assumes identity, so it has no figure without it. Owners decide makes no
+use of accounts, so it is the baseline a rule that claims to work without identity has
+to beat.
 
 These are asserted by `goveval/headless/tests/test_plugin_example.py`. They describe
 rule-based players, not people and not language models.

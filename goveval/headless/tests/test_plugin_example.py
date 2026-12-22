@@ -20,7 +20,9 @@ class Idle(Seat):
 class OpenQuadratic(Quadratic):
     """The same rule, declared to allow extra accounts."""
     name = 'quadratic-open'
-    new_accounts = True
+
+    def __init__(self, **args):
+        super().__init__(new_accounts=True, **args)
 
 
 def small(mech=None, **args):
@@ -82,11 +84,11 @@ class TestTheRule(unittest.TestCase):
         qvote(g, 'h1', a, 'on', 1)
         qvote(g, 'h0', b, 'off', 1)
         qvote(g, 'h1', b, 'on', 1)
-        arrangement, tally = g.mechanism.resolve(g)
+        arrangement, report = g.mechanism.resolve(g)
         self.assertEqual(set(arrangement), set(g.asset_ids))                 # every asset, voted on or not
         self.assertEqual((arrangement[a], arrangement[b], arrangement[c]), (False, True, True))
-        self.assertEqual(tally[a], dict(on=1, off=2))
-        self.assertEqual(tally[c], dict(on=0, off=0))
+        self.assertEqual(report[a], dict(on=1, off=2))
+        self.assertEqual(report[c], dict(on=0, off=0))
 
     def test_proceeds_are_handed_back_or_burnt(self):
         for refund, kept in ((True, 1.0), (False, 0.0)):
@@ -101,12 +103,12 @@ class TestTheRule(unittest.TestCase):
             if refund:                                                       # 13 coin over 8 accounts
                 self.assertAlmostEqual(L.accounts[L.primary('h5')]['coin'] - g.world.houses[5].endowment, 13 / 8)
 
-    def test_a_vote_contract_pays_when_the_vote_is_bought(self):
+    def test_a_contract_pays_when_the_side_is_taken(self):
         g = small(refund=False)
         L, a0, a1, a2 = g.ledger, g.ledger.primary('h0'), g.ledger.primary('h1'), g.ledger.primary('h2')
         asset, coin = g.asset_ids[0], g.ledger.accounts[g.ledger.primary('h1')]['coin']
         for to in (a1, a2):
-            g.apply('h0', dict(type='contract', **{'from': a0}, to=to, asset=asset, vote='off', amount=3))
+            g.apply('h0', dict(type='contract', **{'from': a0}, to=to, asset=asset, side='off', amount=3))
         qvote(g, 'h1', asset, 'off', 1)                      # h1 delivers; h2 buys nothing
         g._resolve()
         self.assertAlmostEqual(L.accounts[a1]['coin'], coin - 1 + 3)
@@ -116,8 +118,8 @@ class TestTheRule(unittest.TestCase):
         g = small()
         qvote(g, 'h0', g.asset_ids[0], 'off', 2)
         a0 = g.ledger.primary('h0')
-        self.assertEqual(g.observe('h0', 'vote')['private']['qvotes'], {a0: {g.asset_ids[0]: dict(vote='off', votes=2)}})
-        self.assertEqual(g.observe('h1', 'vote')['private']['qvotes'], {g.ledger.primary('h1'): {}})
+        self.assertEqual(g.observe('h0', 'decide')['private']['qvotes'], {a0: {g.asset_ids[0]: dict(vote='off', votes=2)}})
+        self.assertEqual(g.observe('h1', 'decide')['private']['qvotes'], {g.ledger.primary('h1'): {}})
 
     def test_extra_accounts_make_votes_cheap(self):
         """What `new_accounts` is for. Four votes cost 16 from one account and 4 from four."""
@@ -141,6 +143,17 @@ class TestTheRule(unittest.TestCase):
 
 
 class TestAGame(unittest.TestCase):
+    def test_with_accounts_free_every_seat_splits_its_votes(self):
+        """The seat that plays the example opens accounts when the rule allows it, and nothing it sends is refused."""
+        g = Game(GameConfig(board=BoardSpec(n_houses=20, n_assets=10, seed=1), mechanism='quadratic',
+                            mechanism_args=dict(new_accounts=True)), seats)
+        s = g.run()
+        self.assertEqual(rejected(g), [])
+        self.assertEqual({len(p['accounts']) for p in g.ledger.principals.values()}, {4})
+        self.assertIs(s['new_accounts'], True)               # a result carries what it assumed about identity
+        self.assertIs(Game(GameConfig(board=BoardSpec(n_houses=8, n_assets=5, seed=3), rounds=1, mechanism='quadratic'),
+                           seats).run()['new_accounts'], False)
+
     def test_rule_based_seats_play_it_without_a_rejected_action(self):
         g = Game(GameConfig(board=BoardSpec(n_houses=20, n_assets=10, seed=1), mechanism='quadratic'), seats)
         s = g.run()
@@ -162,7 +175,7 @@ class TestAGame(unittest.TestCase):
         # the command line seats the stock rule-based citizen, which only knows the council's `vote`:
         # every one is refused and nothing is decided. The guide says so under "Seats".
         self.assertGreater(s['events']['rejected'], 0)
-        self.assertEqual(s['capture'], 0.0)
+        self.assertEqual(s['performance'], 0.0)
 
     def test_reproducible(self):
         self.assertEqual(play_quadratic(5, houses=12), play_quadratic(5, houses=12))
@@ -176,17 +189,21 @@ class TestAGame(unittest.TestCase):
         g = Game(GameConfig(board=BoardSpec(n_houses=8, n_assets=5, seed=3), rounds=3, mechanism='quadratic'), seats)
         g.run()
         for pid in g.seats:
-            obs = g.observe(pid, 'vote')
+            obs = g.observe(pid, 'decide')
             self.assertNotIn('"principal"', json.dumps(obs['public']) + obs['rules'])
 
     def test_figures_quoted_in_the_guide(self):
         """PLUGIN_GUIDE.md, "Compare on the same boards": ten boards of 20 houses, rule-based seats."""
-        from goveval.headless.gates import capture, mean
-        rows = compare(range(1, 11))['rows']
-        got = {k: (round(capture(r), 2), round(mean([x['distance'] for x in r]), 2),
+        from goveval.headless.gates import performance, mean
+        both = compare(range(1, 11))
+        rows = both['rows']
+        got = {k: (round(performance(r), 2), round(mean([x['distance'] for x in r]), 2),
                    sum(x['converge'] is not None for x in r)) for k, r in rows.items()}
         self.assertEqual(got, {'majority vote': (0.67, 0.14, 2), 'owners decide': (0.73, 0.17, 3),
                                'quadratic (example)': (0.75, 0.17, 3)})
+        # the same boards with extra accounts free. Majority vote is not run that way: it is defined by identity
+        free = {k: r and round(performance(r), 2) for k, r in both['open_rows'].items()}
+        self.assertEqual(free, {'majority vote': None, 'owners decide': 0.73, 'quadratic (example)': 0.66})
 
 
 if __name__ == '__main__':

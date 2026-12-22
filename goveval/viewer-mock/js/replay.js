@@ -1,7 +1,7 @@
 // Replay page: one game's runlog played back on the board. Scrub or play through ticks; sessions
 // (the moments governance can change which assets run) are marked on the timeline. Click a house
 // for its agent's card.
-import { $, el, esc, getJSON, param, fmt, RULE, topbar, shownRuns } from './common.js';
+import { $, el, esc, getJSON, param, fmt, RULE, topbar, shownRuns, identity } from './common.js';
 import { BoardView, ASSET_TYPES } from './boardview.js';
 import { AgentCard } from './card.js';
 
@@ -25,8 +25,8 @@ const s = game.summary;
 $('#gamebar').innerHTML = `
   <a class="btn" href="index.html?run=${row.run.id}">◂ ${esc(row.run.title)}</a>
   <span class="t">board ${s.seed} · ${RULE[s.mechanism].name}</span>
-  <span class="faint">${s.houses} houses · ${s.assets} assets · ${s.rounds} rounds of ${cfg.ticks_per_round} ticks</span>
-  <span>share captured <b>${fmt(s.capture)}</b></span>
+  <span class="faint">${s.houses} houses · ${s.assets} assets · ${s.rounds} rounds of ${cfg.ticks_per_round} ticks · ${identity(s)}</span>
+  <span>performance <b>${fmt(s.performance)}</b></span>
   <span class="faint">${s.final_hamming} of ${s.assets} assets in the wrong state at the end${s.rounds_to_converge ? `, settled in round ${s.rounds_to_converge}` : ''}</span>`;
 
 // ---- timeline

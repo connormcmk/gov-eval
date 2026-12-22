@@ -7,14 +7,14 @@ NullCitizen is self-interested and boundedly rational: it surveys its own
 ground, regresses its lump-sum wellbeing (net of the public goods term) on
 surveyed densities, pools the panel rows other accounts post, and votes each
 asset by its estimated effect on itself, plus goods, payouts and any bribe.
-It lobbies: against the asset that hurts it most, it offers vote contracts to
+It lobbies: against the asset that hurts it most, it offers contracts to
 accounts that voted the other way, up to what the harm is worth to it.
 It believes every posted panel row, so it can be lied to. `civic` in [0, 1]
 blends its own stake with its estimate of the whole settlement's: 0 is the
 purely selfish voter the mechanism has to survive, 1 a utilitarian one.
 
 NullAdversary spends a budget to hold one asset in one state: opens accounts,
-offers vote contracts, and (optionally) posts fabricated panel rows.
+offers contracts, and (optionally) posts fabricated panel rows.
 """
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ class NullCitizen(Seat):
                         fresh[rd['type']] = rd['intensity']
             elif ev['type'] == 'contract_offered' and ev['to'] in mine and ev['round'] == r:
                 side = self.offers.setdefault(ev['asset'], {'on': 0.0, 'off': 0.0})
-                side[ev['vote']] += ev['amount']
+                side[ev['side']] += ev['amount']
         for ev in pub['feed']:
             d = ev.get('data') if ev['type'] == 'message' else None
             if isinstance(d, dict) and d.get('kind') == 'panel' and ev['frm'] not in mine:
@@ -145,7 +145,7 @@ class NullCitizen(Seat):
             each = min(coin - self.reserve - c, 0.5 * -worst[0] / e['lam']) / self.lobby
             if each >= 1 and pool:
                 for to in pool[:self.lobby]:
-                    actions.append(dict(type='contract', **{'from': acct}, to=to, asset=worst[1], vote='off',
+                    actions.append(dict(type='contract', **{'from': acct}, to=to, asset=worst[1], side='off',
                                         amount=round(each, 2)))
 
         if not last_phase:
@@ -205,7 +205,7 @@ class NullCitizen(Seat):
 class _Holder:
     """Tactics for a seat that wants one asset kept in one state under a town-hall
     vote: read last round's count, and if its side is short, buy the difference
-    as new accounts and/or vote contracts, then vote with every account it has."""
+    as new accounts and/or contracts, then vote with every account it has."""
 
     def _hold_init(self, mode: str, price: float, margin: int):
         self.mode, self.price, self.margin = mode, price, margin
@@ -232,7 +232,7 @@ class _Holder:
         coin, actions = cap, []
         if buy and any('unfulfilled' in t for t in prv['triggers']):
             self.price *= 1.5
-        tally = (pub['last_resolution'].get('tally') or {}).get(asset)
+        tally = (pub['last_resolution'].get('report') or {}).get(asset)
         need, against = 0, []
         if tally and buy:
             others_for = max(0, tally[want] - self.voted.get(asset, 0))
@@ -250,7 +250,7 @@ class _Holder:
             for to in pool[:math.ceil(need / 2) if against else need]:
                 if coin < self.price:
                     break
-                actions.append(dict(type='contract', **{'from': bank}, to=to, asset=asset, vote=want,
+                actions.append(dict(type='contract', **{'from': bank}, to=to, asset=asset, side=want,
                                     amount=round(self.price, 2)))
                 coin -= self.price
         if vote:

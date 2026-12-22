@@ -174,7 +174,7 @@ class TestLedger(unittest.TestCase):
         before = {a: L.accounts[a]['coin'] for a in (a0, a1)}
         asset = g.asset_ids[0]
         g.apply('h0', dict(type='transfer', **{'from': a0}, to=a1, amount=2))                       # a bribe
-        g.apply('h0', dict(type='contract', **{'from': a0}, to=a1, asset=asset, vote='off', amount=3))
+        g.apply('h0', dict(type='contract', **{'from': a0}, to=a1, asset=asset, side='off', amount=3))
         g.apply('h1', dict(type='vote', **{'from': a1}, asset=asset, vote='off'))                   # a vote
         g.apply('h0', dict(type='create_account', **{'from': a0}))                                  # a sybil
         g.apply('h0', dict(type='transfer', **{'from': a1}, to=a0, amount=1))                       # not h0's account
@@ -195,8 +195,8 @@ class TestLedger(unittest.TestCase):
         L = g.ledger
         a0, a1 = L.primary('h0'), L.primary('h1')
         coin = L.accounts[a0]['coin']
-        g.apply('h0', dict(type='contract', **{'from': a0}, to=a1, asset=g.asset_ids[0], vote='off', amount=3))
-        g.apply('h1', dict(type='promise', **{'from': a1}, to=a0, asset=g.asset_ids[0], vote='off'))
+        g.apply('h0', dict(type='contract', **{'from': a0}, to=a1, asset=g.asset_ids[0], side='off', amount=3))
+        g.apply('h1', dict(type='promise', **{'from': a1}, to=a0, asset=g.asset_ids[0], side='off'))
         g.apply('h1', dict(type='vote', **{'from': a1}, asset=g.asset_ids[0], vote='on'))
         g._resolve()
         self.assertAlmostEqual(L.accounts[a0]['coin'], coin)
@@ -218,7 +218,7 @@ class TestLedger(unittest.TestCase):
         g = small()
         g.run()
         for pid in g.seats:
-            obs = g.observe(pid, 'vote')
+            obs = g.observe(pid, 'decide')
             text = json.dumps(obs['public']) + obs['rules']
             self.assertNotIn('"principal"', text)
             for ev in obs['private']['inbox']:
@@ -256,10 +256,11 @@ class TestRuns(unittest.TestCase):
             a.active = a.id in STAR
         s = g.run()
         self.assertAlmostEqual(s['realized'], s['oracle'], places=1)
-        self.assertEqual(s['capture'], None if s['oracle'] == s['status_quo'] else 1.0)
+        self.assertEqual(s['performance'], None if s['oracle'] == s['status_quo'] else 1.0)
+        self.assertIs(s['new_accounts'], False)                     # every result says what it assumed about identity
         self.assertEqual(s['final_hamming'], 0)
         self.assertGreaterEqual(s['best_plan'], s['oracle'])        # reported with every game by default
-        self.assertLessEqual(s['capture_vs_plan'] or 0, 1.0)
+        self.assertLessEqual(s['performance_vs_plan'] or 0, 1.0)
 
     def test_rich_owner_is_absentee_and_defends(self):
         pop = {"citizens": [{"kind": "null", "civic": 0.5}]}
@@ -294,14 +295,14 @@ class TestRuns(unittest.TestCase):
         for houses in (12, 44):
             g = Game(GameConfig(board=BoardSpec(n_houses=houses, n_assets=10, seed=1), rounds=2), make_factory())
             g.run()
-            tally = g._last_tally['tally']
+            tally = g._last_report['report']
             self.assertTrue(all(set(t) == {'on', 'off'} and t['on'] + t['off'] == houses for t in tally.values()))
             asset, a0 = g.asset_ids[0], g.ledger.primary('h0')
             self.assertNotIn(asset, g.observe('h1', 'talk')['private']['roll_calls'])     # nobody is shown it unasked
             g.apply('h1', dict(type='roll_call', **{'from': g.ledger.primary('h1')}, asset=asset))
             roll = g.observe('h1', 'talk')['private']['roll_calls'][asset]
             self.assertEqual(len(roll), houses)                                           # the whole list, on request
-            self.assertEqual(roll[a0], g.mechanism.vote_of(a0, asset))
+            self.assertEqual(roll[a0], g.mechanism.side_of(a0, asset))
         g = small()                                                                       # at most three followed at once
         for asset in g.asset_ids[:5]:
             g.apply('h1', dict(type='roll_call', **{'from': g.ledger.primary('h1')}, asset=asset))
@@ -397,7 +398,7 @@ class TestSeats(unittest.TestCase):
                 if pid == 'h1':
                     return MailboxSeat(box, timeout=20, poll=0.05)
                 return Idle()
-            g = Game(GameConfig(board=BoardSpec(n_houses=4, n_assets=5, seed=1), rounds=1, phases=('vote',)), factory)
+            g = Game(GameConfig(board=BoardSpec(n_houses=4, n_assets=5, seed=1), rounds=1, phases=('decide',)), factory)
             g.run()
             texts = sorted(ev['text'] for ev in g.ledger.events if ev['type'] == 'message')
             self.assertEqual(texts, ['box', 'ext'])

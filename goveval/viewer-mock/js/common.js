@@ -24,6 +24,9 @@ export const RULE = {   // mechanism name in code -> plain name, color
   laissez: { name: 'owners decide', color: 'var(--owners)', hex: '#c4553d' },
 };
 
+// What a game assumed about identity. Figures are comparable only within one setting.
+export const identity = g => g.new_accounts ? 'extra accounts free' : 'one account per player';
+
 // Model usage of one game or run, summed per model. `models` is index.json's per-game map.
 export function addUsage(into, models) {
   for (const [m, u] of Object.entries(models || {})) {

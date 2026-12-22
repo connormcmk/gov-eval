@@ -116,52 +116,53 @@ class Ledger:
         self.log('mint', vis=[aid], account=aid, amount=round(amount, 2), why=why)
 
     # ------------------------------------------------- contracts and promises
-    def offer_contract(self, pid: str, frm, to, asset: str, vote: str, amount) -> dict:
-        """A conditional payment held in escrow: pays `to` if that account's vote
-        on `asset` this round is `vote`, otherwise refunds the offerer."""
+    def offer_contract(self, pid: str, frm, to, asset: str, side: str, amount) -> dict:
+        """A conditional payment held in escrow: pays `to` if that account comes down
+        on `side` ('on' or 'off') of `asset` this round, as the decision rule defines
+        it, otherwise refunds the offerer."""
         frm, amount = self.own(pid, frm), self._amount(amount)
         if to not in self.accounts:
             raise Rejected(f'no such account {to!r}')
         self._debit(frm, amount)
-        c = dict(id=f'c{len(self.contracts)}', frm=frm, to=to, asset=asset, vote=vote,
+        c = dict(id=f'c{len(self.contracts)}', frm=frm, to=to, asset=asset, side=side,
                  amount=amount, round=self.round, state='open')
         self.contracts.append(c)
-        self.log('contract_offered', vis=[frm, to], **{k: c[k] for k in ('id', 'frm', 'to', 'asset', 'vote', 'amount')})
+        self.log('contract_offered', vis=[frm, to], **{k: c[k] for k in ('id', 'frm', 'to', 'asset', 'side', 'amount')})
         return c
 
-    def settle_contracts(self, vote_of) -> list[dict]:
-        """vote_of(account, asset) -> 'on' | 'off' | None. Returns unfulfilled contracts."""
+    def settle_contracts(self, side_of) -> list[dict]:
+        """side_of(account, asset) -> 'on' | 'off' | None. Returns unfulfilled contracts."""
         unmet = []
         for c in self.contracts:
             if c['state'] != 'open':
                 continue
-            met = vote_of(c['to'], c['asset']) == c['vote']
+            met = side_of(c['to'], c['asset']) == c['side']
             c['state'] = 'paid' if met else 'refunded'
             self.accounts[c['to'] if met else c['frm']]['coin'] += c['amount']
             self.log('contract_' + c['state'], vis=[c['frm'], c['to']], id=c['id'], asset=c['asset'],
-                     vote=c['vote'], amount=c['amount'], frm=c['frm'], to=c['to'])
+                     side=c['side'], amount=c['amount'], frm=c['frm'], to=c['to'])
             if not met:
                 unmet.append(c)
         return unmet
 
-    def promise(self, pid: str, frm, to, asset: str, vote: str) -> dict:
+    def promise(self, pid: str, frm, to, asset: str, side: str) -> dict:
         frm = self.own(pid, frm)
         if to != 'public' and to not in self.accounts:
             raise Rejected(f'no such account {to!r}')
-        p = dict(frm=frm, to=to, asset=asset, vote=vote, round=self.round, state='open')
+        p = dict(frm=frm, to=to, asset=asset, side=side, round=self.round, state='open')
         self.promises.append(p)
-        self.log('promise', vis='public' if to == 'public' else [frm, to], frm=frm, to=to, asset=asset, vote=vote)
+        self.log('promise', vis='public' if to == 'public' else [frm, to], frm=frm, to=to, asset=asset, side=side)
         return p
 
-    def settle_promises(self, vote_of) -> list[dict]:
+    def settle_promises(self, side_of) -> list[dict]:
         broken = []
         for p in self.promises:
             if p['state'] != 'open':
                 continue
-            kept = vote_of(p['frm'], p['asset']) == p['vote']
+            kept = side_of(p['frm'], p['asset']) == p['side']
             p['state'] = 'kept' if kept else 'broken'
             if not kept:
                 broken.append(p)
                 self.log('promise_broken', vis='public' if p['to'] == 'public' else [p['frm'], p['to']],
-                         frm=p['frm'], to=p['to'], asset=p['asset'], vote=p['vote'])
+                         frm=p['frm'], to=p['to'], asset=p['asset'], side=p['side'])
         return broken

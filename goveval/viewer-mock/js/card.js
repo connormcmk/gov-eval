@@ -4,7 +4,7 @@
 import { el, esc, fmt, int, usd, reprice } from './common.js';
 import { ASSET_TYPES } from './boardview.js';
 
-const PHASES = ['talk', 'vote', 'reflect'];
+const PHASES = ['talk', 'decide', 'vote', 'reflect'];     // 'vote' is what 'decide' was called in older games
 
 export class AgentCard {
   constructor(host, game, view) {
