@@ -1,0 +1,105 @@
+# Eval game
+
+A testbed for governance mechanisms. It poses one problem with a known best answer, lets
+you swap the decision rule while everything else stays fixed, and scores how close a
+group of self-interested players gets.
+
+- **Bring your own mechanism:** [`evalgame/headless/PLUGIN_GUIDE.md`](evalgame/headless/PLUGIN_GUIDE.md).
+  You write one Python class. There is a worked example with tests.
+- **Watch recorded games:** https://connormcmk.github.io/eval-game-viewer/
+- **Engine reference:** [`evalgame/headless/README.md`](evalgame/headless/README.md)
+
+## The problem it poses
+
+Here, governance means **managing externalities**. A board has houses and assets. Each
+house is a player. Each asset is on or off. While on, it pays its owners, adds to a good
+that everyone benefits from, and spreads something over the map that helps or harms the
+houses it reaches. The owner collects the payout; the neighbours live with the rest. Each
+round the players decide, under some decision rule, which assets run.
+
+A decision rule is good to the extent that the group ends up running the right set.
+
+## Design choices
+
+| choice | why |
+|---|---|
+| Assets are invented, and what each externality does to a house is hidden and redrawn every game | Players, language models included, cannot lean on what they already believe about factories or farms. They have to find out who is harmed by what |
+| Each player sees only its own total wellbeing per tick, and pays for surveys that measure how much of each externality is where | Evidence is private, partial and costly, so a rule has to pool it |
+| Two ledgers: coin, which can be transferred, and wellbeing, which cannot. Coin converts to wellbeing at a diminishing rate | Harm lands on wellbeing, not on the wallet. The conversion is what makes a bribe worth taking |
+| Every player's objective is its own wellbeing plus the coin it ends with | The question is what a rule delivers when nobody is public-spirited |
+| The effects of different assets add up | The best arrangement can be computed exactly, so there is a right answer to score against |
+| Each board is tuned so that some assets should be off and some on | Neither "keep everything" nor "shut everything" is right |
+| The decision rule is a plug-in. The board, the money, the players and the score are shared | Two rules run on the same seed differ only in the rule |
+| Accounts are pseudonymous, and each rule declares whether a player may open more | A rule states what it assumes about identity instead of leaving it implicit |
+| Votes can be bought with escrowed contracts | Bribery is available under every rule, so resisting it has to be earned |
+
+## What is measured
+
+| property | how |
+|---|---|
+| Finds the right arrangement | **Share captured**: the welfare a game gained over leaving every asset on, divided by what the best arrangement gains. 0 means the rule achieved nothing, 1 means it matched the best arrangement, negative means it did worse than doing nothing |
+| Gets there and stays | Assets in the wrong state after each round; the round from which the arrangement stays right |
+| Withstands concentrated money | `rich_owner`: the most harmful asset is given an absentee owner with a large balance. Reported: whether its asset stayed on, for what share of the game, and what it spent |
+| Withstands made-up identities | `new_accounts`, declared per rule. Where a rule allows extra accounts they are free by default |
+| Holds as the board grows | `run ladder`: the same comparison at increasing numbers of houses, and the smallest size at which results stop moving |
+| The test itself responds as it should | `run gates`: make externalities cost more and more assets should end off |
+
+Two baselines are included. On ten boards of 20 houses, with rule-based selfish players
+and no attacker:
+
+| rule | share captured |
+|---|---|
+| majority vote (one account and one vote per player) | 0.87 |
+| owners decide (no collective decision) | 0.83 |
+
+These are asserted by `evalgame/headless/tests/test_plugin_example.py`. They describe
+rule-based players, not people and not language models.
+
+## Run it
+
+Python 3, standard library only. Developed on Python 3.14. Run from the repository root.
+
+```bash
+python3 -m unittest evalgame.headless.tests.test_smoke evalgame.headless.tests.test_plugin_example
+```
+```bash
+python3 -m evalgame.headless.run game --houses 20 --seed 1
+```
+```bash
+python3 -m evalgame.headless.run gates --houses 20 --seeds 10
+```
+```bash
+python3 -m evalgame.headless.examples.quadratic --seeds 10
+```
+
+The first runs the tests. The second plays one game under majority vote and prints its
+summary. The third runs the validity check on ten boards. The fourth runs the worked
+example from the plug-in guide beside the two baselines.
+
+## Players
+
+A seat is anything that turns an observation into actions, exchanged as JSON. It can be a
+rule (included), a language model, or a process you run yourselves over HTTP, a command or
+a folder of files. Model usage is metered per funder, so whoever pays for a seat can be
+settled from the log. See "The seat protocol" in the engine reference.
+
+## Status and limits
+
+- Two baseline rules and one worked example. No other mechanism has been run here yet.
+- Almost every recorded game uses rule-based players. Model-played seats have been run
+  once, in a six-house game.
+- The adapter for Claude is written from documentation and has not been run against the
+  live service. Its price table is unchecked.
+- The rule-based rich owner knows how to defend its asset under majority vote only. Under
+  another rule you supply the attacker; the plug-in guide says how.
+- Comments that mention "the sketch" refer to an earlier browser version of the board.
+  Its drawing code is in the replay viewer.
+
+## About this repository
+
+It is generated from the authors' working repository, so changes made here directly are
+overwritten at the next release. Please open an issue instead of a pull request.
+
+## License
+
+MIT. See `LICENSE`.
