@@ -161,7 +161,7 @@ class Game:
             'fades after the asset is switched off. Modes: seep = concentric and slow; wind = carried downwind '
             '(see `wind`, a unit vector); downhill = rolls toward low ground, away from hills and into '
             'watercourses; water = runs down a watercourse in the order its points are listed; mold = slow, '
-            'unbounded creep. Fences impede every mode.',
+            'uneven creep over short distances. Fences impede every mode.',
             '',
             'WELLBEING. Every tick each house receives one number, its wellbeing change: '
             f'{e.goods_k} x sum over goods of ln(1 + supply of that good), the same for every house; plus, for '

@@ -105,7 +105,9 @@ their votes (and by opening accounts where the mechanism allows that, which the 
 does not), spending at most what the asset will still pay it. `GameConfig.rich_payout = m` (CLI `--rich-payout m`) multiplies
 what that asset pays its owner per tick: private gain relative to public harm. In the
 council it can only bribe. The tests check that it does spend on votes, never on
-accounts, and that a larger private payout keeps its asset running for longer
+accounts, and that it spends more the more its asset pays it. On the test boards that
+spending does not change how long its asset runs, and why has not been established: it
+may be a real property of the vote or a weakness of this rule-based attacker
 (`test_rich_owner_is_absentee_and_defends`). Payouts count in
 welfare, so the benchmark is recomputed; `rich_owner.in_best_arrangement` says whether
 it now keeps the asset on. The run reports `rich_owner`:

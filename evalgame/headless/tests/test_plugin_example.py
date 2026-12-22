@@ -185,8 +185,8 @@ class TestAGame(unittest.TestCase):
         rows = compare(range(1, 11))['rows']
         got = {k: (round(capture(r), 2), round(mean([x['distance'] for x in r]), 2),
                    sum(x['converge'] is not None for x in r)) for k, r in rows.items()}
-        self.assertEqual(got, {'majority vote': (0.87, 0.14, 3), 'owners decide': (0.83, 0.16, 2),
-                               'quadratic (example)': (0.81, 0.20, 1)})
+        self.assertEqual(got, {'majority vote': (0.67, 0.14, 2), 'owners decide': (0.73, 0.17, 3),
+                               'quadratic (example)': (0.75, 0.17, 3)})
 
 
 if __name__ == '__main__':

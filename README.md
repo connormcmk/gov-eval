@@ -49,8 +49,8 @@ and no attacker:
 
 | rule | share captured |
 |---|---|
-| majority vote (one account and one vote per player) | 0.87 |
-| owners decide (no collective decision) | 0.83 |
+| majority vote (one account and one vote per player) | 0.67 |
+| owners decide (no collective decision) | 0.73 |
 
 These are asserted by `evalgame/headless/tests/test_plugin_example.py`. They describe
 rule-based players, not people and not language models.

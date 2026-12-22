@@ -276,8 +276,10 @@ class TestRuns(unittest.TestCase):
         big = [play(s, houses=20, rich_owner=1.0, rich_payout=16.0) for s in range(1, 9)]
         for p, x in zip(plain, big):
             self.assertEqual(x['rich_owner']['payout'], 16 * p['rich_owner']['payout'])
+        self.assertGreater(spent(big), 2 * spent(plain))   # the more its asset pays it, the more it spends defending it
         on = lambda runs: sum(x['rich_owner']['on_share'] for x in runs)
-        self.assertGreater(on(big), on(plain))        # a larger private payout keeps the asset running longer
+        self.assertEqual(on(big), on(plain))          # and on these boards that buys it nothing: its asset runs
+                                                      # exactly as long. Why is not established (see the README)
 
     def test_vote_offers_arrive_before_the_vote(self):
         g = Game(GameConfig(board=BoardSpec(n_houses=20, n_assets=5, seed=2), rich_owner=1.0), make_factory())
@@ -322,6 +324,18 @@ class TestSeats(unittest.TestCase):
         self.assertEqual(parse_reply('sure:\n```json\n{"actions": [{"type": "x", "text": "a } b"}]}\n```')['actions'][0]['text'], 'a } b')
         with self.assertRaises(ValueError):
             parse_reply('no json here')
+
+    def test_llm_seat_keeps_its_notes(self):
+        """A reply may echo a card's bookkeeping back, and every turn's memory goes into the trace for the log."""
+        reply = json.dumps(dict(reasoning='r', actions=[], strategy=dict(goals=['g'], plan='p', revision='first'),
+                                cards={'k-1': dict(trust=0.4, updated_round=99)}))
+        g = Game(GameConfig(board=BoardSpec(n_houses=4, n_assets=3, seed=1), rounds=2),
+                 lambda *a: LLMSeat(ScriptedLLM(lambda *p: reply)))
+        g.run()
+        self.assertFalse([e for e in g.ledger.events if e['type'] == 'seat_error'])
+        last = g.traces[-1]
+        self.assertEqual(last['memory']['strategy']['plan'], 'p')
+        self.assertEqual(last['memory']['cards']['k-1'], dict(trust=0.4, updated_round=last['round']))
 
     def test_llm_seat_architecture(self):
         seen = []

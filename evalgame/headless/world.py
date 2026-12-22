@@ -41,7 +41,9 @@ MODES = {
     'wind':     dict(speed=6.0,  reach=9.0),
     'downhill': dict(speed=3.0,  reach=7.0),
     'water':    dict(speed=8.0,  reach=14.0),
-    'mold':     dict(speed=0.45, reach=40.0),
+    'mold':     dict(speed=0.45, reach=8.0),    # reach was 40: once plumes are pre-saturated that put creep at
+                                                # near-full strength on every house of the board, a uniform
+                                                # background instead of a plume. 8 gives it the spread of the others
 }
 
 

@@ -265,9 +265,9 @@ python3 -m evalgame.headless.examples.quadratic --seeds 10
 
 | rule | share captured | assets in the wrong state at end | games that settled on the best arrangement |
 |---|---|---|---|
-| majority vote | 0.87 | 0.14 | 3 of 10 |
-| owners decide | 0.83 | 0.16 | 2 of 10 |
-| quadratic (example) | 0.81 | 0.20 | 1 of 10 |
+| majority vote | 0.67 | 0.14 | 2 of 10 |
+| owners decide | 0.73 | 0.17 | 3 of 10 |
+| quadratic (example) | 0.75 | 0.17 | 3 of 10 |
 
 Ten boards of 20 houses and 10 assets, rule-based selfish seats, no attacker. **The
 quadratic row says nothing about quadratic voting.** It is there to show the output. Its

@@ -136,15 +136,17 @@ class LLMSeat(Seat):
             return {'actions': [], 'usage': usage}
         self._remember(reply, pub['round'])
         acts = reply.get('actions')
+        # the trace goes to the run log: what the model said, and its memory as it stands after this turn
+        memory = json.loads(json.dumps(dict(cards=self.cards, strategy=self.strategy, triggers=obs['private']['triggers'])))
         return {'actions': acts if isinstance(acts, list) else [], 'usage': usage,
-                'trace': {k: reply.get(k) for k in ('reasoning', 'predictions')}}
+                'trace': dict({k: reply.get(k) for k in ('reasoning', 'predictions')}, memory=memory)}
 
     def _remember(self, reply: dict, r: int):
         cards = reply.get('cards')
         if isinstance(cards, dict):
             for acct, card in cards.items():
                 if isinstance(card, dict):
-                    self.cards[str(acct)] = dict(self.cards.get(str(acct), {}), **card, updated_round=r)
+                    self.cards[str(acct)] = {**self.cards.get(str(acct), {}), **card, 'updated_round': r}
             keep = sorted(self.cards, key=lambda a: -self.cards[a].get('updated_round', 0))[:self.max_cards]
             self.cards = {a: self.cards[a] for a in keep}
         s = reply.get('strategy')
