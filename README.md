@@ -1,13 +1,13 @@
-# Eval game
+# gov-eval
 
-A testbed for governance mechanisms. It poses one problem with a known best answer, lets
+The eval game: a testbed for governance mechanisms. It poses one problem with a known best answer, lets
 you swap the decision rule while everything else stays fixed, and scores how close a
 group of self-interested players gets.
 
-- **Bring your own mechanism:** [`evalgame/headless/PLUGIN_GUIDE.md`](evalgame/headless/PLUGIN_GUIDE.md).
+- **Bring your own mechanism:** [`goveval/headless/PLUGIN_GUIDE.md`](goveval/headless/PLUGIN_GUIDE.md).
   You write one Python class. There is a worked example with tests.
-- **Watch recorded games:** https://connormcmk.github.io/eval-game-viewer/
-- **Engine reference:** [`evalgame/headless/README.md`](evalgame/headless/README.md)
+- **Watch recorded games:** https://connormcmk.github.io/gov-eval/ (the replay viewer, described below)
+- **Engine reference:** [`goveval/headless/README.md`](goveval/headless/README.md)
 
 ## The problem it poses
 
@@ -52,7 +52,7 @@ and no attacker:
 | majority vote (one account and one vote per player) | 0.67 |
 | owners decide (no collective decision) | 0.73 |
 
-These are asserted by `evalgame/headless/tests/test_plugin_example.py`. They describe
+These are asserted by `goveval/headless/tests/test_plugin_example.py`. They describe
 rule-based players, not people and not language models.
 
 ## Run it
@@ -60,16 +60,16 @@ rule-based players, not people and not language models.
 Python 3, standard library only. Developed on Python 3.14. Run from the repository root.
 
 ```bash
-python3 -m unittest evalgame.headless.tests.test_smoke evalgame.headless.tests.test_plugin_example
+python3 -m unittest goveval.headless.tests.test_smoke goveval.headless.tests.test_plugin_example
 ```
 ```bash
-python3 -m evalgame.headless.run game --houses 20 --seed 1
+python3 -m goveval.headless.run game --houses 20 --seed 1
 ```
 ```bash
-python3 -m evalgame.headless.run gates --houses 20 --seeds 10
+python3 -m goveval.headless.run gates --houses 20 --seeds 10
 ```
 ```bash
-python3 -m evalgame.headless.examples.quadratic --seeds 10
+python3 -m goveval.headless.examples.quadratic --seeds 10
 ```
 
 The first runs the tests. The second plays one game under majority vote and prints its
@@ -86,14 +86,36 @@ settled from the log. See "The seat protocol" in the engine reference.
 ## Status and limits
 
 - Two baseline rules and one worked example. No other mechanism has been run here yet.
-- Almost every recorded game uses rule-based players. Model-played seats have been run
-  once, in a six-house game.
+- Almost every recorded game uses rule-based players. One recorded game is played entirely
+  by language models (eight houses; it is in the viewer).
 - The adapter for Claude is written from documentation and has not been run against the
   live service. Its price table is unchecked.
 - The rule-based rich owner knows how to defend its asset under majority vote only. Under
   another rule you supply the attacker; the plug-in guide says how.
 - Comments that mention "the sketch" refer to an earlier browser version of the board.
-  Its drawing code is in the replay viewer.
+  Its drawing code is in the replay viewer (`goveval/js/`).
+
+## The replay viewer
+
+https://connormcmk.github.io/gov-eval/ plays recorded games back. It is served from this
+repository: the pages are in `goveval/viewer-mock/` and the recordings in
+`goveval/viewer-mock/data/`.
+
+- **Runs.** Each run is a batch of games with a chart of results. Click a game to replay it.
+- **Replay.** One game played back on the board, tick by tick. Sessions are marked on the
+  timeline. Click an asset in the side panel to see its plume alone.
+- **Agent card.** Click a house for that player's moves, votes, and (for model-played
+  houses) its strategy notes and beliefs.
+- **Costs.** Model usage per run.
+
+Every asset has been running for a long time before a game starts, so its plume already
+covers the ground it will ever cover. During a replay plumes do not spread or flow: when
+an asset is switched off its plume fades where it lies, and when it is switched back on
+it returns in the same place.
+
+The viewer only plays recordings back; games are played in the engine. It is a working
+sketch built on real game logs, not a finished product, and the scripts that turn a run
+log into a recording are not in this repository yet.
 
 ## About this repository
 

@@ -1,16 +1,16 @@
 """The worked example in PLUGIN_GUIDE.md does what the guide says it does, and
 every figure the guide quotes is asserted here.
-Run: python3 -m unittest evalgame.headless.tests.test_plugin_example -v
+Run: python3 -m unittest goveval.headless.tests.test_plugin_example -v
 """
 import json
 import unittest
 
-from evalgame.headless.agents.base import Seat
-from evalgame.headless.examples.quadratic import Quadratic, compare, play_quadratic, seats
-from evalgame.headless.game import Game, GameConfig
-from evalgame.headless.mechanisms import MECHANISMS
-from evalgame.headless.run import play
-from evalgame.headless.world import BoardSpec
+from goveval.headless.agents.base import Seat
+from goveval.headless.examples.quadratic import Quadratic, compare, play_quadratic, seats
+from goveval.headless.game import Game, GameConfig
+from goveval.headless.mechanisms import MECHANISMS
+from goveval.headless.run import play
+from goveval.headless.world import BoardSpec
 
 
 class Idle(Seat):
@@ -152,11 +152,11 @@ class TestAGame(unittest.TestCase):
 
     def test_command_line_loads_a_plugin(self):
         import contextlib, io
-        from evalgame.headless.run import main
+        from goveval.headless.run import main
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             main(['game', '--houses', '8', '--rounds', '2', '--seed', '3', '--no-best-plan',
-                  '--plugin', 'evalgame.headless.examples.quadratic', '--mechanism', 'quadratic'])
+                  '--plugin', 'goveval.headless.examples.quadratic', '--mechanism', 'quadratic'])
         s = json.loads(buf.getvalue())
         self.assertEqual(s['mechanism'], 'quadratic')
         # the command line seats the stock rule-based citizen, which only knows the council's `vote`:
@@ -181,7 +181,7 @@ class TestAGame(unittest.TestCase):
 
     def test_figures_quoted_in_the_guide(self):
         """PLUGIN_GUIDE.md, "Compare on the same boards": ten boards of 20 houses, rule-based seats."""
-        from evalgame.headless.gates import capture, mean
+        from goveval.headless.gates import capture, mean
         rows = compare(range(1, 11))['rows']
         got = {k: (round(capture(r), 2), round(mean([x['distance'] for x in r]), 2),
                    sum(x['converge'] is not None for x in r)) for k, r in rows.items()}

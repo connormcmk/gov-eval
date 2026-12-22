@@ -21,7 +21,7 @@ from .ledger import Ledger, Rejected
 from .mechanisms import MECHANISMS
 from .world import World, BoardSpec, TYPES
 
-PROTOCOL = 'evalgame/1'
+PROTOCOL = 'goveval/1'
 
 
 @dataclass

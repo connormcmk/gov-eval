@@ -6,7 +6,7 @@ Three things a new decision rule needs, in the order the guide takes them:
   QuadraticCitizen   a rule-based seat that can play it (the stock one only knows `vote`)
   compare()          the same boards under this rule and under the two baselines
 
-    python3 -m evalgame.headless.examples.quadratic --seeds 10
+    python3 -m goveval.headless.examples.quadratic --seeds 10
 
 The rule: each round an account may buy votes on any asset. Holding n votes on
 one asset costs n x n coin, so each further vote costs more than the last. The
@@ -185,7 +185,7 @@ def compare(seeds, houses: int = 20) -> dict:
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(prog='evalgame.headless.examples.quadratic')
+    ap = argparse.ArgumentParser(prog='goveval.headless.examples.quadratic')
     ap.add_argument('--seeds', type=int, default=10)
     ap.add_argument('--houses', type=int, default=20)
     a = ap.parse_args()

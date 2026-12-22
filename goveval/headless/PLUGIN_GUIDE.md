@@ -8,10 +8,10 @@ Python class. The worked example, quadratic voting, is in `examples/quadratic.py
 Every figure in this guide is asserted by `tests/test_plugin_example.py`.
 
 ```bash
-python3 -m unittest evalgame.headless.tests.test_plugin_example
+python3 -m unittest goveval.headless.tests.test_plugin_example
 ```
 ```bash
-python3 -m evalgame.headless.examples.quadratic --seeds 10
+python3 -m goveval.headless.examples.quadratic --seeds 10
 ```
 
 ## The game in one paragraph
@@ -216,7 +216,7 @@ exactly this.) You have three ways to seat players under your rule:
    file assigns them; see "The seat protocol" in `README.md`. Then:
 
    ```bash
-   python3 -m evalgame.headless.run game --plugin your.module --mechanism yours --pop pop.json
+   python3 -m goveval.headless.run game --plugin your.module --mechanism yours --pop pop.json
    ```
 
 2. **A rule-based seat of your own.** Cheap, fast and reproducible, which is what you
@@ -260,7 +260,7 @@ seeds and the rows differ only in the rule (and in the last step of the seat).
 `examples/quadratic.py` has the whole comparison in `compare()`:
 
 ```bash
-python3 -m evalgame.headless.examples.quadratic --seeds 10
+python3 -m goveval.headless.examples.quadratic --seeds 10
 ```
 
 | rule | share captured | assets in the wrong state at end | games that settled on the best arrangement |

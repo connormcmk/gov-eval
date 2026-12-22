@@ -1,9 +1,9 @@
 """Build populations, play games, run the calibration checks.
 
-  python3 -m evalgame.headless.run game   --houses 20 --assets 8 --seed 1 [--pop pop.json] [--runlog out.jsonl]
+  python3 -m goveval.headless.run game   --houses 20 --assets 8 --seed 1 [--pop pop.json] [--runlog out.jsonl]
                                           [--plugin some.module --mechanism its_rule]
-  python3 -m evalgame.headless.run gates  --houses 20 --seeds 5
-  python3 -m evalgame.headless.run ladder --sizes 10,20,40,80,160 --seeds 5
+  python3 -m goveval.headless.run gates  --houses 20 --seeds 5
+  python3 -m goveval.headless.run ladder --sizes 10,20,40,80,160 --seeds 5
 
 A population file says what sits in each seat (default: every seat rule-based):
   {"citizens": [{"share": 0.1, "kind": "llm", "client": {"kind": "anthropic", "model": "claude-opus-5-5"}},
@@ -100,7 +100,7 @@ def play(seed: int, pop: dict | None = None, houses: int = 20, assets: int | Non
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog='evalgame.headless.run')
+    ap = argparse.ArgumentParser(prog='goveval.headless.run')
     sub = ap.add_subparsers(dest='cmd', required=True)
     g = sub.add_parser('game')
     g.add_argument('--houses', type=int, default=20)

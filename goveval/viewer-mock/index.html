@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eval game viewer — runs (mock)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;1,400&family=Caveat:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="viewer.css">
+<style>
+  #frame { display: flex; gap: 12px; padding: 0 14px 18px; align-items: flex-start; }
+  #runs { width: 270px; flex: none; display: flex; flex-direction: column; gap: 8px; }
+  .runcard { display: block; text-decoration: none; background: var(--paper); border: 1px solid var(--rule); padding: 10px 12px; }
+  .runcard.sel { border: 1.5px solid var(--ink); }
+  .runcard .t { font-weight: 600; font-size: 14px; }
+  .runcard .m { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  #run { flex: 1; min-width: 0; }
+  #chart { margin-top: 6px; }
+  #chart svg { display: block; width: 100%; height: auto; }
+  #chart .hit { cursor: pointer; }
+  section { margin-top: 20px; }
+</style>
+</head>
+<body>
+  <header class="top" id="top"></header>
+  <div id="frame">
+    <aside id="runs"></aside>
+    <main id="run" class="sheet"></main>
+  </div>
+  <script type="module" src="js/runs.js"></script>
+</body>
+</html>

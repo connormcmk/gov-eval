@@ -1,6 +1,6 @@
 """Smoke tests: the ledger matches every action, impossible actions are
 rejected, the optimum is exact, runs are reproducible, and each seat kind
-round-trips. Run: python3 -m unittest evalgame.headless.tests.test_smoke -v
+round-trips. Run: python3 -m unittest goveval.headless.tests.test_smoke -v
 """
 import itertools
 import json
@@ -12,14 +12,14 @@ import threading
 import time
 import unittest
 
-from evalgame.headless.agents.base import Seat, CommandSeat, MailboxSeat, parse_reply
-from evalgame.headless.agents.clients import ScriptedLLM, MailboxLLM
-from evalgame.headless.agents.llm import LLMSeat
-from evalgame.headless.agents.null import NullCitizen, NullAdversary
-from evalgame.headless.game import Game, GameConfig
-from evalgame.headless.mechanisms import TownHall
-from evalgame.headless.run import make_factory, play
-from evalgame.headless.world import World, BoardSpec, draw_effects
+from goveval.headless.agents.base import Seat, CommandSeat, MailboxSeat, parse_reply
+from goveval.headless.agents.clients import ScriptedLLM, MailboxLLM
+from goveval.headless.agents.llm import LLMSeat
+from goveval.headless.agents.null import NullCitizen, NullAdversary
+from goveval.headless.game import Game, GameConfig
+from goveval.headless.mechanisms import TownHall
+from goveval.headless.run import make_factory, play
+from goveval.headless.world import World, BoardSpec, draw_effects
 
 
 class Idle(Seat):
@@ -51,7 +51,7 @@ class TestWorld(unittest.TestCase):
 
     def test_schedule_oracle_matches_brute_force(self):
         # every switching plan on the calendar, type by type (types are independent)
-        from evalgame.headless.world import TYPES
+        from goveval.headless.world import TYPES
         for seed in (3, 8, 12, 17, 23):
             w = World(BoardSpec(n_houses=14, n_assets=8, seed=seed, ticks=5 + 4 * 5, warmup=5, period=5))
             opt = w.optimum(with_plan=True)

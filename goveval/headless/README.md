@@ -6,16 +6,16 @@ Python 3, no dependencies (the Anthropic adapter needs `pip install anthropic`, 
 only imported if a population asks for it).
 
 ```bash
-python3 -m unittest evalgame.headless.tests.test_smoke evalgame.headless.tests.test_plugin_example
+python3 -m unittest goveval.headless.tests.test_smoke goveval.headless.tests.test_plugin_example
 ```
 ```bash
-python3 -m evalgame.headless.run game --houses 20 --seed 1 --runlog run.jsonl
+python3 -m goveval.headless.run game --houses 20 --seed 1 --runlog run.jsonl
 ```
 ```bash
-python3 -m evalgame.headless.run gates --houses 20 --seeds 10
+python3 -m goveval.headless.run gates --houses 20 --seeds 10
 ```
 ```bash
-python3 -m evalgame.headless.run ladder --sizes 10,20,40,80,160 --seeds 5
+python3 -m goveval.headless.run ladder --sizes 10,20,40,80,160 --seeds 5
 ```
 
 ## What is where
@@ -118,7 +118,7 @@ it.
 An outside adversary with a bounty (`adversary_budget`, `NullAdversary`) is still in the
 engine but is not used by the checks.
 
-## The seat protocol (`evalgame/1`)
+## The seat protocol (`goveval/1`)
 
 A seat is anything that maps an observation to actions. The game never knows what is
 behind it, so an agent can be a rule, a model we call, or a process someone else runs and
@@ -127,7 +127,7 @@ funds.
 Observation (JSON):
 
 ```
-{"protocol": "evalgame/1",
+{"protocol": "goveval/1",
  "rules":   "<text, identical every turn; ends with 'WORLD ' + the board as JSON>",
  "public":  {"round", "rounds_total", "phase", "tick", "arrangement", "last_resolution",
              "richest", "feed", "feed_dropped"},

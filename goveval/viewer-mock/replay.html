@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eval game viewer — replay (mock)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;1,400&family=Caveat:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="viewer.css">
+<style>
+  body { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  #gamebar { display: flex; align-items: baseline; gap: 14px; padding: 0 18px 8px; flex-wrap: wrap; }
+  #gamebar .t { font-size: 16px; font-weight: 600; }
+  #frame { flex: 1; display: flex; min-height: 0; padding: 0 14px 14px; gap: 12px; }
+  #left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  #mapwrap { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
+  #stack { position: relative; box-shadow: 0 2px 14px rgba(60,50,30,0.25); background: var(--paper); cursor: pointer; }
+  #stack canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #ink { pointer-events: none; }
+  #hint { position: absolute; left: 10px; top: 6px; pointer-events: none; }
+
+  /* timeline */
+  #timeline { background: var(--paper); border: 1px solid var(--rule); padding: 8px 14px 10px; display: flex; gap: 12px; align-items: center; }
+  #track { flex: 1; position: relative; }
+  #segs { display: flex; height: 18px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
+  #segs div { border-left: 1.5px solid var(--ink); padding-left: 4px; white-space: nowrap; overflow: hidden; }
+  #segs div.warm { border-left-color: var(--rule); font-family: var(--hand); font-size: 14px; line-height: 1; }
+  #segs div.cur { color: var(--ink); background: var(--wash); }
+  #scrub { width: 100%; margin: 0; accent-color: var(--ink); display: block; }
+  #clock { font-family: var(--mono); font-size: 12px; min-width: 150px; text-align: right; }
+
+  /* side panel */
+  #panel { width: 318px; flex: none; background: var(--paper); border: 1px solid var(--rule); padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  .arow { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--rule); align-items: flex-start; }
+  .arow { cursor: pointer; } .arow:hover { background: var(--wash); } .arow.solo { background: var(--wash); box-shadow: inset 3px 0 0 var(--ink); padding-left: 7px; }
+  .arow .swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--ink); flex: none; margin-top: 3px; }
+  .arow .meta { flex: 1; min-width: 0; font-size: 13px; }
+  .arow .kind { font-family: var(--hand); font-size: 14.5px; color: var(--faint); line-height: 1.15; }
+  .chip { font-family: var(--mono); font-size: 10.5px; padding: 1px 6px; border: 1.5px solid var(--ink); white-space: nowrap; }
+  .chip.on { background: var(--ink); color: var(--paper); }
+  .wrong { font-family: var(--hand); font-size: 14.5px; color: var(--bad); line-height: 1.1; }
+  .seat { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 3px 0; cursor: pointer; }
+  .seat:hover { background: var(--wash); }
+  .seat .roof { width: 11px; height: 11px; border: 1px solid var(--ink); flex: none; }
+  .seat .bal { margin-left: auto; font-family: var(--mono); font-size: 11.5px; }
+  .tally { font-size: 12.5px; padding: 2px 0; display: flex; gap: 6px; }
+  .tally .n { font-family: var(--mono); font-size: 11.5px; margin-left: auto; white-space: nowrap; }
+  .feed { font-size: 12.5px; color: var(--faint); border-bottom: 1px dotted var(--rule); padding: 3px 0; }
+  .feed b { color: var(--ink); font-weight: 600; }
+  .on { color: var(--good); font-weight: 600; } .off { color: var(--bad); font-weight: 600; }
+
+  /* the agent card */
+  .card { position: absolute; width: 430px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); background: var(--paper);
+    border: 1.5px solid var(--ink); box-shadow: 3px 5px 0 rgba(43,43,43,0.16), 0 8px 26px rgba(60,50,30,0.3);
+    display: flex; flex-direction: column; z-index: 5; cursor: default; }
+  .card .chead { padding: 9px 13px 8px; cursor: grab; position: relative; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
+  .card .chead .hid { font-size: 20px; font-weight: 600; }
+  .card .x { position: absolute; right: 8px; top: 6px; border: none; background: none; font-size: 20px; cursor: pointer; color: var(--faint); line-height: 1; }
+  .card .spark { vertical-align: middle; margin-top: 3px; }
+  .card .tabs { display: flex; border-bottom: 1.5px solid var(--ink); padding: 0 8px; }
+  .card .tabs button { font-family: var(--mono); font-size: 11.5px; padding: 7px 9px 6px; border: none; background: none; cursor: pointer; color: var(--faint); border-bottom: 3px solid transparent; }
+  .card .tabs button.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 500; }
+  .card .tabs button.empty { opacity: 0.55; }
+  .card .cbody { padding: 11px 14px 12px; overflow-y: auto; font-size: 13.5px; min-height: 120px; }
+  .card .whole { font-size: 12px; padding: 6px 13px; border-top: 1px solid var(--rule); }
+  .card h4 { font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--faint); margin: 12px 0 4px; font-weight: 600; }
+  .card h4:first-child { margin-top: 0; }
+  .card h4.rnd { color: var(--ink); border-bottom: 1.5px solid var(--ink); padding-bottom: 2px; }
+  .card .asof { font-family: var(--hand); font-size: 15.5px; color: var(--faint); margin-bottom: 6px; }
+  .card .badge { font-family: var(--mono); font-size: 10px; border: 1px solid var(--owners); color: var(--owners); padding: 0 5px; margin-left: 4px; }
+  .card .goals { margin: 0; padding-left: 18px; }
+  .card .plan { margin: 0; font-size: 14px; line-height: 1.5; }
+  .card .revs { margin: 0; padding-left: 0; list-style: none; }
+  .card .revs li { padding: 3px 0; border-bottom: 1px dotted var(--rule); }
+  .card .src { font-size: 11.5px; color: var(--faint); border-top: 1px dashed var(--rule); margin: 12px 0 0; padding-top: 6px; }
+  .card .truth { font-family: var(--mono); font-size: 10.5px; background: #e9e4d6; color: var(--faint); padding: 0 5px; border-radius: 2px; }
+  .card .belief { border: 1px solid var(--rule); background: #fff; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
+  .card .belief .bh { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+  .card .belief .upd { margin-left: auto; font-family: var(--hand); font-size: 14px; color: var(--faint); }
+  .card .lab { font-size: 10.5px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--faint); margin-right: 3px; }
+  .card .trust { display: flex; align-items: center; gap: 7px; margin: 2px 0 4px; }
+  .card .trust span:first-child { font-size: 10.5px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--faint); }
+  .card .trust i { flex: 1; height: 7px; background: #ece6d6; display: block; max-width: 180px; }
+  .card .trust i b { display: block; height: 100%; background: var(--ink); }
+  .card .turn { padding: 6px 0 8px; border-bottom: 1px dashed var(--rule); }
+  .card .turn .ph { font-family: var(--hand); font-size: 16px; color: var(--ink); }
+  .card .why { font-style: italic; color: #4a463d; font-size: 13px; margin: 2px 0 5px; padding-left: 9px; border-left: 2px solid var(--rule); }
+  .card .why .lab, .card .preds .lab { font-style: normal; display: block; }
+  .card .preds ul, .card .acts { margin: 2px 0 4px; padding-left: 18px; }
+  .card .preds { font-size: 12.5px; margin-bottom: 4px; }
+  .card .acts li { margin: 2px 0; }
+  .card .acts-none { padding-left: 18px; }
+  .card q { font-style: italic; }
+  .card details { font-size: 12px; margin-top: 2px; } .card summary { cursor: pointer; color: var(--faint); }
+  .card .reads { display: flex; flex-wrap: wrap; gap: 3px 10px; font-family: var(--mono); font-size: 11px; margin-top: 2px; color: var(--faint); }
+  .card .reads b { color: var(--ink); font-weight: 500; }
+  .card table.votes td, .card table.votes th { padding: 4px 6px; font-size: 12.5px; }
+  .card td.v { font-family: var(--mono); font-size: 11px; text-align: center; }
+  .card td.v.on { color: var(--good); } .card td.v.off { color: var(--bad); } .card td.v.none { color: #b4ab97; }
+  .card .sep { border-left: 1.5px solid var(--ink); }
+  .card .costtiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .card .costtiles div { border: 1px solid var(--rule); background: #fff; padding: 5px 8px; }
+  .card .costtiles span { display: block; font-size: 10px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--faint); }
+  .card .costtiles b { font-size: 17px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <header class="top" id="top"></header>
+  <div id="gamebar"></div>
+  <div id="frame">
+    <div id="left">
+      <div id="mapwrap">
+        <div id="stack">
+          <canvas id="paint"></canvas>
+          <canvas id="ink"></canvas>
+          <div id="hint" class="hand">click a house to open its agent's card</div>
+        </div>
+      </div>
+      <div id="timeline">
+        <button class="btn" id="play">▶ play</button>
+        <div id="track"><div id="segs"></div><input type="range" id="scrub" min="0" value="0" step="1" aria-label="tick"></div>
+        <div id="clock"></div>
+      </div>
+    </div>
+    <aside id="panel"></aside>
+  </div>
+  <script type="module" src="js/replay.js"></script>
+</body>
+</html>
