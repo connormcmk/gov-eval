@@ -260,7 +260,7 @@ class Game:
                 seat=pid, objective=objective,
                 objective_data=dict(self.adv, bounty=c.adversary_bounty) if pid == 'adv' else None,
                 house=dict(id=house.id, x=house.x, y=house.y) if house else None,
-                accounts=[dict(id=a, coin=round(L.accounts[a]['coin'], 2)) for a in P['accounts']],
+                accounts=[dict(id=a, coin=math.floor(L.accounts[a]['coin'] * 100 + 1e-6) / 100) for a in P['accounts']],   # rounded down: a seat can always spend what it is shown
                 owns=[a.id for a in self.world.assets if pid in a.owners],
                 wellbeing_total=round(P['wellbeing'], 2),
                 consumed_this_round=round(self.consumed.get(pid, 0.0), 2),
