@@ -230,6 +230,13 @@ This route is expensive. A sub-agent carries its harness's own overhead on top o
 prompt, and in our runs a game cost several times what the same 88 calls cost through a
 key. Use it when it is what you have.
 
+If you are signed in to a vendor's command-line tool, use that before the mailbox: it is a
+`command` client, and in our runs it cost far less than sub-agents, though a game took
+longer. When the tool is itself a coding agent, point `argv` at a small wrapper that
+changes to an empty folder and runs it with its tools and settings switched off, so the
+seat sees the game's prompt and nothing else. Run from the repository, it loads the same
+instruction files a sub-agent does.
+
 ## What went wrong for us
 
 Each of these cost us games under majority vote with a small model. None is pinned by a test,
