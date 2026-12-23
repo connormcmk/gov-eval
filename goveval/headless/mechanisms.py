@@ -48,6 +48,12 @@ class Mechanism:
         """Anything the mechanism adds to one seat's private observation."""
         return {}
 
+    def finish(self, game):
+        """Called once, after the last round's ticks and before the game is scored. A
+        rule that still holds players' coin or positions pays them out here, by a rule
+        the players were told: final standing counts only coin in accounts."""
+        pass
+
 
 class TownHall(Mechanism):
     """The council vote. Talk, pay, vote. One vote per account per asset per
@@ -71,19 +77,24 @@ class TownHall(Mechanism):
         self.watching: dict[str, list[str]] = {}             # seat -> assets whose roll call it follows
 
     def rules(self, game) -> str:
-        w = ('Each account has one vote per asset.' if self.weight == 'account'
+        w = ('Each account has one vote per asset, and every vote counts the same: owning an asset or holding '
+             'more coin gives no extra say. So your vote changes what happens to an asset only when the other '
+             'votes cast on it are tied, or one side leads by exactly one.' if self.weight == 'account'
              else "Each account's vote on an asset counts in proportion to its coin balance at resolution.")
         return (
             'DECISION RULE. Every round, each account may cast a vote "on" or "off" for any asset: '
             '{"type":"vote","from":<your account>,"asset":<asset id>,"vote":"on"|"off"}. '
-            f'{w} When the round resolves, each asset is set to the side with more votes cast this round; '
+            f'{w} Each asset is decided separately. When the round resolves, it is set to the side with more votes '
+            'cast on it this round; '
             'on a tie, or if no account voted on it, it stays as it was. Votes do not carry over: an account '
             'that does not vote in a round casts no vote that round. A later vote by the same account on the '
             'same asset in the same round replaces the earlier one. After resolution the count on each side of '
             'each asset is published. How each account voted is public on request: send '
             '{"type":"roll_call","from":<your account>,"asset":<asset id>} and from your next observation on, '
-            'your private state carries "roll_calls": for that asset, every account that voted in the latest '
-            f'resolved round and its vote. You can follow up to {game.cfg.roll_calls_max} assets at once; a further '
+            'your private state carries "roll_calls": for that asset, every account that voted on it in the latest '
+            'resolved round and its vote (the last one it cast on it that round); accounts that did not vote on it are not listed. '
+            'For a contract, the side an account took on an asset is the vote it cast on it that round, '
+            f'whichever side won. You can follow up to {game.cfg.roll_calls_max} assets at once; a further '
             'request replaces the one you asked for longest ago.'
         )
 

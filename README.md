@@ -6,6 +6,9 @@ group of self-interested players gets.
 
 - **Bring your own mechanism:** [`goveval/headless/PLUGIN_GUIDE.md`](goveval/headless/PLUGIN_GUIDE.md).
   You write one Python class. There is a worked example with tests.
+- **Tune the players under your rule:** [`goveval/headless/TUNING_GUIDE.md`](goveval/headless/TUNING_GUIDE.md).
+  Model-played seats can play any rule, and play it badly until they are tuned. This is the
+  procedure and the tools.
 - **Watch recorded games:** https://connormcmk.github.io/gov-eval/ (the replay viewer, described below)
 - **Engine reference:** [`goveval/headless/README.md`](goveval/headless/README.md)
 
@@ -64,7 +67,7 @@ rule-based players, not people and not language models.
 Python 3, standard library only. Developed on Python 3.14. Run from the repository root.
 
 ```bash
-python3 -m unittest goveval.headless.tests.test_smoke goveval.headless.tests.test_plugin_example
+python3 -m unittest goveval.headless.tests.test_smoke goveval.headless.tests.test_plugin_example goveval.headless.tests.test_tuning
 ```
 ```bash
 python3 -m goveval.headless.run game --houses 20 --seed 1

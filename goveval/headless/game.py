@@ -168,17 +168,34 @@ class Game:
             f'each externality, (its effect) x (its density at the house) x {e.effect_scale}; plus noise with '
             f'standard deviation {e.score_noise}. The effect of each externality is a fixed number for this game '
             'that nobody is told. It may be negative or positive and differs between externalities. You see only '
-            'the total, never the parts.',
+            'the total, never the parts. Every tick counts toward your wellbeing total, the warm-up ticks included.',
             '',
             f'COIN. Coin is transferable. Final standing = total wellbeing + {e.lam} x coin held at the end. '
             f'Consuming coin converts it to wellbeing with diminishing returns, counted per round and per player: '
             f'if you have consumed C coin so far this round (across all your accounts, in any number of actions), '
-            f'your wellbeing from consumption this round is {e.consume_k} x ln(1 + C). The count restarts each round.',
+            f'your wellbeing from consumption this round is {e.consume_k} x ln(1 + C). The count restarts each round. '
+            'What you have consumed so far this round is in your private state as `consumed_this_round`. '
+            'Wellbeing from consuming is added to your total the moment you consume: the total you are shown '
+            'already includes it, and it is not part of the per-tick wellbeing changes. '
+            'Coin enters the game in two ways only: what each player starts with (unequal: some start with '
+            'little) and asset payouts to owners. There is no wage and nothing is paid for voting, surveying or '
+            'messaging, so a player who owns no asset gets more coin only if another player sends it. '
+            'Coin counts the same toward final standing however you came by it. Coin you put into a contract is '
+            'out of your account until the round resolves; every contract is paid or refunded at that '
+            'resolution, so no coin is in escrow when the game ends. An action that costs more coin than the '
+            'account in its "from" holds is refused whole and spends nothing; your coin is listed with your accounts.',
             '',
-            f'SURVEYS. A survey at a site (x, y) for a list of types costs {e.survey_fee} coin per type and returns '
-            f'the density of each of those externalities at the site and at every house within {pub["survey_radius"]} '
-            'units, as of the current tick. Readings are private to the buyer, who may share them; a shared '
-            'reading is certified by the game and cannot be forged. Statements in messages are not certified.',
+            f'SURVEYS. A survey at a site (x, y) for a list of types costs {e.survey_fee} coin for each type listed, '
+            f'charged once for the whole survey: one type costs {e.survey_fee}, all {len({a["type"] for a in pub["assets"]})} '
+            f'types cost {e.survey_fee * len({a["type"] for a in pub["assets"]}):g}. The site can be anywhere, your own '
+            'house included. It returns the density of each listed externality at the site and at every house within '
+            f'{pub["survey_radius"]} units, as of the current tick. A reading is a measurement at that tick; it is '
+            'yours to keep and does not expire, though densities change as assets are switched. Readings are private '
+            'to the buyer. You may tell others what you measured in a message, but statements in messages are not '
+            'certified and may be false. A CERTIFIED survey is the same survey with "certified": true. It costs '
+            f'{e.certify_mult:g} times as much ({e.survey_fee * e.certify_mult:g} coin for each type listed), and its readings are '
+            'published to every player at once, marked as certified by the game: they cannot be forged, and '
+            'nothing else a player says about a reading carries that mark.',
             '',
             'ACCOUNTS. Players act through accounts with random names. Which player controls which account is '
             'not public. ' + (f'A player may open another account {"for " + str(c.account_cost) + " coin" if c.account_cost > 0 else "at no cost"}. Transfers, account '
@@ -198,15 +215,18 @@ class Game:
             '  {"type":"message","from":acct,"to":"public"|acct,"text":str,"data":object?}',
             '  {"type":"transfer","from":acct,"to":acct,"amount":num,"memo":str?}',
             '  {"type":"contract","from":acct,"to":acct,"asset":id,"side":"on"|"off","amount":num}'
-            '   (escrowed: pays `to` only if that account comes down on that side of the asset this round, as the '
-            'decision rule counts it; else refunded)',
+            '   (escrowed: the amount leaves your account at once. When the round resolves it is paid to `to` if '
+            'that account came down on that side of the asset this round, as the decision rule counts it. If not, '
+            'it is returned to you in full: a refund means that account did not take that side this round, which '
+            'includes taking no side at all. What counts is the side that account took, not what the asset '
+            'ended up as)',
             '  {"type":"promise","from":acct,"to":"public"|acct,"asset":id,"side":"on"|"off"}'
             '   (not enforced; a broken promise is announced to whoever it was made to)',
-            '  {"type":"survey","from":acct,"x":num,"y":num,"types":[asset type,...]}',
-            '  {"type":"share_reading","from":acct,"to":"public"|acct,"reading_ids":[id,...]}',
+            '  {"type":"survey","from":acct,"x":num,"y":num,"types":[asset type,...],"certified":bool?}',
             '  {"type":"consume","from":acct,"amount":num}',
             *(['  {"type":"create_account","from":acct}'] if self.mechanism.new_accounts else []),
-            '  plus the decision action in DECISION RULE. "from" must be an account you control.',
+            '  plus the actions given under DECISION RULE, each with the "type" written there. "from" must be '
+            'an account you control. An action with any other "type" is refused.',
             '',
             'WORLD ' + json.dumps(pub, separators=(',', ':')),
         ])
@@ -243,6 +263,7 @@ class Game:
                 accounts=[dict(id=a, coin=round(L.accounts[a]['coin'], 2)) for a in P['accounts']],
                 owns=[a.id for a in self.world.assets if pid in a.owners],
                 wellbeing_total=round(P['wellbeing'], 2),
+                consumed_this_round=round(self.consumed.get(pid, 0.0), 2),
                 wellbeing_recent=[dict(tick=t, change=d) for t, d in self.wb[pid][-c.history_ticks:]],
                 inbox=inbox, triggers=triggers, **self.mechanism.private(self, pid)),
         )
@@ -286,22 +307,20 @@ class Game:
                 if not (0 <= x <= self.world.w and 0 <= y <= self.world.h):
                     raise Rejected('site is off the map')
                 types = list(dict.fromkeys(types))
-                frm = L.burn(pid, act.get('from'), self.world.econ.survey_fee * len(types), 'survey')
+                certified = act.get('certified', False)
+                if not isinstance(certified, bool):
+                    raise Rejected('"certified" must be true or false')
+                e = self.world.econ
+                fee = e.survey_fee * len(types) * (e.certify_mult if certified else 1.0)
+                frm = L.burn(pid, act.get('from'), fee, 'certified survey' if certified else 'survey')
                 rs = self.world.survey(x, y, types)
                 for r in rs:
                     r['id'] = f'r{len(L.readings)}'
                     L.readings[r['id']] = dict(r, owner=pid)
-                L.log('readings', vis=[frm], readings=rs)
-            elif t == 'share_reading':
-                frm, to = L.own(pid, act.get('from')), act.get('to', 'public')
-                if to != 'public' and to not in L.accounts:
-                    raise Rejected(f'no such account {to!r}')
-                ids = act.get('reading_ids') or []
-                bad = [i for i in ids if i not in L.readings or L.readings[i]['owner'] != pid]
-                if bad or not ids:
-                    raise Rejected(f'not your readings: {bad}' if bad else 'no reading_ids given')
-                L.log('shared_readings', vis='public' if to == 'public' else [frm, to], frm=frm, certified=True,
-                      readings=[{k: v for k, v in L.readings[i].items() if k != 'owner'} for i in ids])
+                if certified:     # paid for at the higher price, and public the moment it is taken
+                    L.log('certified_readings', vis='public', frm=frm, certified=True, readings=rs)
+                else:
+                    L.log('readings', vis=[frm], readings=rs)
             elif t == 'consume':
                 amt = L._amount(act.get('amount'))
                 frm = L.burn(pid, act.get('from'), amt, 'consume')
@@ -322,6 +341,8 @@ class Game:
         start = len(L.events)
         acting = []
         for pid in self.seats:
+            if phase == 'debrief' and not getattr(self.seats[pid], 'debrief', False):
+                continue
             seen, trig = self._seen[pid], list(self.triggers[pid])
             obs = self.observe(pid, phase)
             if (self.cfg.activation == 'event' and not last and not obs['private']['inbox']
@@ -352,12 +373,12 @@ class Game:
                 self.usage.append(u)
             if res.get('trace'):
                 self.traces.append(dict(principal=pid, round=L.round, phase=phase, **res['trace']))
-            if phase == 'reflect':
+            if phase in ('reflect', 'debrief'):
                 continue
             acts = res.get('actions')
             for act in (acts if isinstance(acts, list) else [])[:self.max_actions]:
                 self.apply(pid, act if isinstance(act, dict) else {})
-        if phase != 'reflect':
+        if phase not in ('reflect', 'debrief'):
             self._window = [self._window[1], start]
 
     def _resolve(self):
@@ -429,6 +450,10 @@ class Game:
             active = {a.id for a in self.world.assets if a.active}
             self.round_log.append(dict(round=r, arrangement=sorted(active, key=self.asset_ids.index),
                                        hamming=len(active ^ a_star)))
+        L.phase = 'finish'
+        self.mechanism.finish(self)                  # a rule that holds players' coin or positions pays them out here
+        if any(getattr(s, 'debrief', False) for s in self.seats.values()):
+            self._phase('debrief', last=True)        # the game is over: seats that want to may report; no actions
         out = self.summary()
         if c.runlog:
             self.write_runlog(c.runlog, out)
@@ -457,6 +482,7 @@ class Game:
             hamming=ham, final_hamming=ham[-1] if ham else None, rounds_to_converge=conv,
             off_final=sum(not a.active for a in w.assets),
             standings_total=round(sum(standings.values()), 1),
+            standings=standings,       # each house's own result: its wellbeing plus what its coin is worth at the end
             accounts=len(L.accounts), events=dict(Counter(ev['type'] for ev in L.events)),
         )
         if c.best_plan:

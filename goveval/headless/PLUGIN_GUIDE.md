@@ -61,6 +61,7 @@ Subclass `Mechanism` (`mechanisms.py`). One instance is created per game.
 | `resolve(game)` | once per round, after the last phase | return `(arrangement, report)`: `arrangement` maps **every** asset id to `True` (on) or `False`; `report` is whatever your rule publishes about how the round came out (counts, prices, weights, or nothing) |
 | `side_of(account, asset)` | after `resolve` | optional. `'on'`, `'off'` or `None`: which side of that asset the account came down on this round, however your rule expresses that (a vote, a bid, a stake). See "Bribery" |
 | `private(game, pid)` | each time a seat is shown the game | optional. Extra keys for that seat's private view |
+| `finish(game)` | once, after the last round's ticks and before scoring | optional. If your rule still holds players' coin or positions when the game ends, pay them out here, by a rule your rules text states. Final standing counts only the coin in accounts |
 
 Register it by adding it to the table: `MECHANISMS['yours'] = Yours`. Your module can do
 that itself when imported, so nothing in the engine needs editing.
@@ -109,6 +110,13 @@ Three things a rule must not do, because the comparison stops meaning anything i
   that seat its own position. Beyond that, treat accounts as all you can see.
 - **Change the world or other players' coin outside a stated rule.** Anything your rule
   charges, pays or returns must be in your rules text.
+
+What players can prove to each other is fixed by the game, and your rule may rely on it. An
+ordinary survey is private to its buyer, and whatever the buyer says about it afterwards is
+a statement nobody can check. A **certified survey** (`"certified": true` on the survey
+action) costs `certify_mult` times as much, five by default, and its readings are published
+to every seat at once as a public `certified_readings` event. Those are the only readings a
+rule can treat as fact.
 
 Log every decision action with `vis='gm'` and `principal=pid`, as the example does. The
 game strips `principal` from anything players see; the run log keeps it, and that is what
@@ -232,11 +240,21 @@ command line seats it by default, and the test `test_command_line_loads_a_plugin
 exactly this.) You have three ways to seat players under your rule:
 
 1. **Model-played seats.** They read your rules text, so they need no code. A population
-   file assigns them; see "The seat protocol" in `README.md`. Then:
+   file assigns them; see "The seat protocol" in `README.md`. Give them `"analyst": true`
+   unless you mean to test the model's arithmetic: it gives the seat a calculator that
+   fits what each externality does to it, from surveys the model chooses to buy and
+   posted rows the model chooses to believe, and leaves every decision to the model. Without it,
+   expect model seats to score far below rule-based ones for reasons unrelated to your
+   rule. Any model works, including one served on your own machine. Then:
 
    ```bash
    python3 -m goveval.headless.run game --plugin your.module --mechanism yours --pop pop.json
    ```
+
+   Left to themselves model seats play badly under any rule: they hardly measure, so they
+   do not know what they want. `TUNING_GUIDE.md` is the procedure for improving them under
+   your rule and for telling an improvement from noise. Use it before you compare rules
+   on model-played games.
 
 2. **A rule-based seat of your own.** Cheap, fast and reproducible, which is what you
    want for the first hundred games. The example subclasses the stock citizen, keeps

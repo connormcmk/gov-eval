@@ -8,12 +8,14 @@ can reuse them: `rules` is identical for every seat all game, `shared` for every
 seat this phase, `private` is this seat's own. A client that cannot cache just
 concatenates them.
 
-Adding a provider = one class with that method. The Anthropic adapter lives in
-anthropic_client.py so nothing here imports a vendor SDK.
+Adding a provider = one class with that method. OpenAICompatLLM covers any server
+that speaks the OpenAI chat protocol, local runners included. The Anthropic adapter
+lives in anthropic_client.py so nothing here imports a vendor SDK.
 """
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import subprocess
 import threading
@@ -57,6 +59,48 @@ class CommandLLM:
         if p.returncode != 0:
             raise RuntimeError(f'{self.argv[0]} exited {p.returncode}: {p.stderr[:300]}')
         return Completion(p.stdout, _estimate(prompt, p.stdout, self.model))
+
+
+class OpenAICompatLLM:
+    """Any server that speaks the OpenAI chat-completions protocol: a local runner
+    (Ollama, LM Studio, llama.cpp, vLLM) or a hosted one. Standard library only.
+
+        OpenAICompatLLM('http://localhost:11434/v1', 'qwen3:4b')
+
+    `api_key_env` names an environment variable holding a key, for servers that
+    want one. `body` is merged into every request (temperature, max_tokens,
+    response_format and whatever else the server takes). Token counts come from
+    the server's own usage report when it gives one. No price is recorded."""
+
+    def __init__(self, base_url: str, model: str, api_key_env: str | None = None, body: dict | None = None,
+                 timeout: float = 600, retries: int = 2):
+        self.url = base_url.rstrip('/') + '/chat/completions'
+        self.model, self.body, self.timeout, self.retries = model, body or {}, timeout, retries
+        self.key = os.environ.get(api_key_env) if api_key_env else None
+
+    def complete(self, rules, shared, private):
+        import urllib.request
+        payload = dict(model=self.model, messages=[dict(role='system', content=rules),
+                                                   dict(role='user', content=f'{shared}\n\n{private}')], **self.body)
+        headers = {'Content-Type': 'application/json'}
+        if self.key:
+            headers['Authorization'] = 'Bearer ' + self.key
+        req = urllib.request.Request(self.url, json.dumps(payload).encode(), headers)
+        for attempt in range(self.retries + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    out = json.load(r)
+                break
+            except OSError:
+                if attempt == self.retries:
+                    raise
+                time.sleep(2 * (attempt + 1))
+        text = out['choices'][0]['message'].get('content') or ''
+        u = out.get('usage') or {}
+        if 'prompt_tokens' not in u:
+            return Completion(text, _estimate(rules + shared + private, text, self.model))
+        return Completion(text, dict(calls=1, input_tokens=u['prompt_tokens'], output_tokens=u.get('completion_tokens', 0),
+                                     model=self.model))
 
 
 class MailboxLLM:

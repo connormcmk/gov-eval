@@ -10,7 +10,9 @@ A population file says what sits in each seat (default: every seat rule-based):
                 {"share": 0.9, "kind": "llm", "client": {"kind": "anthropic", "model": "claude-haiku-5-5"}}],
    "adversary": {"kind": "null", "mode": "both"},
    "seats": {"h3": {"kind": "http", "url": "http://localhost:9000/act", "funder": "grant-17"}}}
-Seat kinds: null | llm | command | http | mailbox. Client kinds (for llm): anthropic | command | mailbox.
+Seat kinds: null | llm | command | http | mailbox. Client kinds (for llm): anthropic | openai | command | mailbox.
+An llm seat takes "playbook" (advice text, or "playbook_file"), "debrief": true (an end-of-game report),
+and "analyst": true for a calculator that fits what each externality does to the seat (see agents/llm.py).
 """
 from __future__ import annotations
 
@@ -20,9 +22,9 @@ import random
 import sys
 
 from .agents.base import CommandSeat, HTTPSeat, MailboxSeat
-from .agents.clients import CommandLLM, MailboxLLM
+from .agents.clients import CommandLLM, MailboxLLM, OpenAICompatLLM
 from .agents.llm import LLMSeat
-from .agents.null import NullAdversary, NullCitizen, NullRichOwner
+from .agents.null import Analyst, NullAdversary, NullCitizen, NullRichOwner
 from .game import Game, GameConfig
 from .world import BoardSpec
 
@@ -37,6 +39,8 @@ def make_client(spec: dict):
         return CommandLLM(**spec)
     if kind == 'mailbox':
         return MailboxLLM(**spec)
+    if kind == 'openai':
+        return OpenAICompatLLM(**spec)
     raise ValueError(f'unknown client kind {kind!r}')
 
 
@@ -59,6 +63,11 @@ def make_factory(pop: dict | None = None):
             if key not in clients:
                 clients[key] = make_client(spec['client'])
             spec.pop('client')
+            if spec.get('playbook_file'):
+                with open(spec.pop('playbook_file')) as f:
+                    spec['playbook'] = f.read()
+            spec['analyst'] = (Analyst(**(spec['analyst'] if isinstance(spec['analyst'], dict) else {}))
+                               if spec.get('analyst') else None)
             return LLMSeat(clients[key], **spec)
         if kind == 'command':
             return CommandSeat(**spec)

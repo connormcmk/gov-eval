@@ -29,7 +29,7 @@ python3 -m goveval.headless.run ladder --sizes 10,20,40,80,160 --seeds 5
 | `agents/base.py` | the seat contract; `CommandSeat`, `HTTPSeat`, `MailboxSeat` for agents run by someone else |
 | `agents/null.py` | rule-based citizens and adversary (the null model) |
 | `agents/llm.py` | the prompt architecture (`LLMSeat`), with each component switchable |
-| `agents/clients.py` | completion backends: `ScriptedLLM`, `CommandLLM`, `MailboxLLM` |
+| `agents/clients.py` | completion backends: `OpenAICompatLLM` (any server speaking the OpenAI chat protocol, local runners included), `CommandLLM`, `MailboxLLM`, `ScriptedLLM` |
 | `agents/anthropic_client.py` | Claude through the official SDK, with prompt caching and cost metering |
 | `gates.py` | validity gates and the population ladder |
 | `examples/quadratic.py` | the worked example for `PLUGIN_GUIDE.md`: a third decision rule, a rule-based seat that plays it, and a paired comparison with the baselines |
@@ -163,6 +163,14 @@ A population file assigns seats:
  "seats": {"h3": {"kind": "http", "url": "http://localhost:9000/act", "funder": "grant-17"}}}
 ```
 
+A model served locally (Ollama, LM Studio, llama.cpp, vLLM) or by any host that speaks
+the OpenAI chat protocol:
+
+```json
+{"citizens": [{"share": 1.0, "kind": "llm", "analyst": true,
+               "client": {"kind": "openai", "base_url": "http://localhost:11434/v1", "model": "qwen3:4b"}}]}
+```
+
 ## The prompt architecture (`LLMSeat`)
 
 One turn is three text blocks, ordered so a caching provider can reuse them:
@@ -179,7 +187,20 @@ update, typed actions. An unreadable reply gets one repair attempt, then counts 
 because both bias a robustness estimate.
 
 Switches, for ablation: `opponent_model`, `strategy_doc`, `reflect_every`,
-`replan_every`. Model and reasoning effort belong to the client.
+`replan_every`, `analyst`, `playbook`, `debrief`, `recall`. Model and reasoning effort belong to the client.
+
+**The analyst.** Working out what each externality does to a house means fitting
+wellbeing against measured densities. The rule-based seat does that arithmetic in code; a
+model asked to do it in its head from raw readings mostly does not, and then plays badly
+for a reason that has nothing to do with the decision rule. With `"analyst": true` a
+model seat is given a calculator that does the fit and nothing else. It never surveys,
+posts or spends. It uses the readings from surveys the model itself ordered of its own
+ground, and rows posted by the accounts the model names in `"analyst_use"`; the model is
+shown the estimates (per externality, and per asset what having it on for a round is
+worth to this seat). Whether to pay for a survey, whether to publish a row, whose rows
+to believe, and every vote, payment and message stay the model's. That matters: paying
+for a survey and publishing it helps every house, so a seat that did it automatically
+would be handed a cooperative habit, not a tool.
 
 Triggers the game raises (not left to the agent): a contract it offered went unfulfilled,
 a promise to it was broken, a new account entered the three largest balances, its
@@ -194,10 +215,51 @@ and its tests. In short: subclass `Mechanism` in `mechanisms.py`: `rules()` (the
 `MECHANISMS`. Everything else is shared, so a treatment differs from the baseline only
 there.
 
+## Making seats better players
+
+A rule is only tested as hard as its players play. Seats are meant to be improved between
+games, and judged on one thing: **a house's own standing** (its wellbeing plus what its
+coin is worth at the end), never the group's result. `summary['standings']` has it per
+house.
+
+**For model seats the whole procedure, with tools for it, is in `TUNING_GUIDE.md`**: lay
+out a round of games in which every house holds a variant in turn, play them, read the
+seats' reports, score each variant. The pieces it is built from:
+
+- **`playbook`**: advice text shown to a model seat every turn. This is what gets
+  improved. The rules text is the same for every seat and is changed only when seats
+  turn out to have misread it.
+- **`debrief`**: one call after the last round. The seat reports what raised and lowered
+  its own standing, anything in the rules it found unclear, and the playbook it would
+  want next time. It lands in the log's trace and changes nothing in the game.
+- **`adoption.py`**: the test for any proposed change. Some houses switch to the variant,
+  the rest stay; each switcher is compared with the same house on the same board when
+  nobody switched. Run at several counts of switchers, it shows whether the change pays a
+  selfish player, and whether that holds once others do it too:
+
+  ```bash
+  python3 -m goveval.headless.adoption --variant '{"kind": "null", "reserve": 1000000000}' --seeds 10 --k 1 5 10 20
+  ```
+
+  `edge` in the table is the switchers' change minus the change of the houses that did
+  not switch, in the same games. A change that lifts every house (publishing evidence
+  does) gives a selfish player no reason to make it, since it gets the lift either way;
+  `edge` is what is left for the one who switches. The group's result is printed in the
+  last column and nothing is selected on it.
+
+**The stock rule-based seat is not a best reply, and the baselines should be read with
+that in mind.** It pays for surveys of its own ground and publishes them. The adoption
+curve says a house that stops surveying comes out ahead of the houses that keep on, at
+every count tried, while every house ends worse off the more of them stop. The seat is
+self-interested in how it votes and lobbies and public-spirited in how it measures. A
+population that had learned to play for itself would likely score lower than the
+baselines table shows.
+
 ## Not done yet
 
 - The Anthropic adapter is written from the SDK docs and has **not been run** against
-  the live service; its price table is unchecked. `CommandLLM` is exercised only with a
+  the live service; its price table is unchecked. `OpenAICompatLLM` has been run against
+  one local runner (Ollama) with one small model. `CommandLLM` is exercised only with a
   script, not a real model.
 - End-of-round consolidation is a synchronous call; moving it to a batch API is the
   obvious cost cut.

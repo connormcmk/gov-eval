@@ -338,6 +338,197 @@ class TestSeats(unittest.TestCase):
         self.assertEqual(last['memory']['strategy']['plan'], 'p')
         self.assertEqual(last['memory']['cards']['k-1'], dict(trust=0.4, updated_round=last['round']))
 
+    def test_analyst_is_a_calculator(self):
+        """An llm seat's analyst never acts. It fits on readings from surveys the model itself ordered of its
+        own ground, and on rows posted by the accounts the model names, and on nothing else."""
+        import goveval.headless.run as run
+        pop = dict(citizens=[dict(share=1.0, kind='llm', analyst=True, reflect_every=0, client=dict(kind='scripted'))])
+
+        def shown(private):
+            return json.loads(private.split('ITS ESTIMATES: ')[1].split('\nHow to read them')[0])
+
+        def game(model, rounds=3):
+            make, run.make_client = run.make_client, lambda spec: ScriptedLLM(model)
+            try:
+                g = Game(GameConfig(board=BoardSpec(n_houses=6, n_assets=5, seed=2), rounds=rounds), run.make_factory(pop))
+                return g, g.run()
+            finally:
+                run.make_client = make
+
+        # a model that does nothing: the analyst did nothing either, and knows nothing
+        idle = []
+
+        def nothing(rules, shared, private):
+            idle.append(private)
+            return json.dumps(dict(reasoning='r', actions=[]))
+        g, s = game(nothing)
+        self.assertEqual(sum(s['events'].get(k, 0) for k in ('readings', 'message', 'survey', 'vote', 'rejected')), 0)
+        est = shown(idle[-1])
+        self.assertEqual((est['rows_own'], est['rows_from_others']), (0, 0))
+        self.assertFalse(any(est['effect_per_unit'].values()))
+        self.assertEqual(set(est['per_round']), set(g.asset_ids))
+
+        # a model that follows the block: surveys with the action it was shown, publishes the row it was
+        # handed, and after round 1 tells the analyst to count everyone who has posted
+        seen = []
+
+        def diligent(rules, shared, private):
+            seen.append(private)
+            me = private.split('"from": "')[1].split('"')[0]
+            acts, reply = [], dict(reasoning='r')
+            if 'phase "talk"' in private:
+                acts.append(json.loads(private.split(' coin): ')[1].split('\n')[0]))
+            if 'is exactly: ' in private:
+                acts.append(dict(type='message', **{'from': me}, to='public', text='row',
+                                 data=json.loads(private.split('is exactly: ')[1].split('\n')[0])))
+            posted = shown(private)['rows_posted_by']
+            if 'round 3' in private and posted:
+                reply['analyst_use'] = sorted(posted)
+            return json.dumps(dict(reply, actions=acts))
+        g, s = game(diligent)
+        ev = s['events']
+        self.assertEqual(ev.get('seat_error', 0), 0)
+        refused = [e['reason'] for e in g.ledger.events if e['type'] == 'rejected']
+        self.assertTrue(all(x.startswith('insufficient coin') for x in refused))      # a poor house cannot pay
+        self.assertEqual(ev['readings'], 6 * 3 - len(refused))           # the model's surveys, one a round each
+        self.assertGreater(ev['message'], 0)
+        r2 = [shown(p) for p in seen if 'round 2' in p and 'phase "decide"' in p]
+        self.assertTrue(all(e['rows_from_others'] == 0 for e in r2))     # nobody named yet
+        self.assertGreaterEqual(sum(e['rows_own'] >= 1 for e in r2), 5)
+        self.assertTrue(all(e['rows_posted_by'] for e in r2))            # though rows have been posted
+        last = shown(seen[-1])
+        self.assertGreater(last['rows_from_others'], 0)                  # named in round 3, counted from then
+        self.assertEqual(last['using_rows_from'], sorted(last['rows_posted_by']))
+        self.assertTrue(any(last['effect_per_unit'].values()))
+        self.assertEqual(g.traces[-1]['analyst']['rows_own'], last['rows_own'])
+        self.assertNotIn('YOUR ANALYST', LLMSeat(ScriptedLLM(nothing))._private(g.observe('h0', 'decide')))
+
+    def test_analyst_values_coin_at_what_the_seat_would_do_with_it(self):
+        """A payout is coin. To a seat with plenty it is worth the end-of-game rate; to a seat that would
+        consume it, the marginal return on consuming, which is more."""
+        from goveval.headless.agents.null import Analyst
+        g = Game(GameConfig(board=BoardSpec(n_houses=6, n_assets=5, seed=2), rounds=4),
+                 lambda pid, role, game: NullCitizen(random.Random(1)))
+        e = g.world.econ
+        vals = {}
+        for pid in g.seats:
+            obs = g.observe(pid, 'talk')
+            obs['public']['round'] = 1
+            a = Analyst()
+            est = a.observe(obs, [])
+            have = sum(x['coin'] for x in obs['private']['accounts'])
+            want = max(e.lam, e.consume_k / (1 + have / 4))
+            self.assertAlmostEqual(est['coin_value'], want, places=3)
+            vals[pid] = (have, est['coin_value'])
+            for aid in obs['private']['owns']:
+                pay = next(x['payout'] for x in a.w['assets'] if x['id'] == aid)
+                self.assertAlmostEqual(est['per_round'][aid]['payout'], want * pay * g.cfg.ticks_per_round, places=1)
+        poor, rich = min(vals.values()), max(vals.values())
+        self.assertGreater(poor[1], rich[1])                 # the poorer seat values a coin more
+        self.assertGreaterEqual(rich[1], e.lam)
+
+    def test_openai_compatible_client(self):
+        """Any server speaking the OpenAI chat protocol can be the model: here, a stub on a local port."""
+        import http.server
+        from goveval.headless.agents.clients import OpenAICompatLLM
+        got = []
+
+        class Stub(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                got.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                body = json.dumps(dict(choices=[dict(message=dict(content='{"actions": []}'))],
+                                       usage=dict(prompt_tokens=11, completion_tokens=3))).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(('127.0.0.1', 0), Stub)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = OpenAICompatLLM(f'http://127.0.0.1:{srv.server_port}/v1', 'some-model', body=dict(temperature=0.2))
+            r = c.complete('RULES', 'SHARED', 'PRIVATE')
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        path, sent = got[0]
+        self.assertEqual(path, '/v1/chat/completions')
+        self.assertEqual((sent['model'], sent['temperature']), ('some-model', 0.2))
+        self.assertEqual([m['role'] for m in sent['messages']], ['system', 'user'])
+        self.assertEqual(sent['messages'][0]['content'], 'RULES')
+        self.assertEqual(r.text, '{"actions": []}')
+        self.assertEqual(r.usage, dict(calls=1, input_tokens=11, output_tokens=3, model='some-model'))
+
+    def test_playbook_is_shown_and_the_debrief_is_logged(self):
+        """A seat's playbook is in every prompt; after the last round a seat that asks for it reports once, and
+        the report lands in the trace without touching the game."""
+        prompts = []
+
+        def model(rules, shared, private):
+            prompts.append(private)
+            if 'THE GAME IS OVER' in private:
+                return json.dumps(dict(went_well=['a'], went_badly=['b'], rules_unclear=['c'], playbook='Survey first.'))
+            return json.dumps(dict(reasoning='r', actions=[]))
+        seat = lambda book, debrief: LLMSeat(ScriptedLLM(model), playbook=book, debrief=debrief, reflect_every=0)
+        cfg = GameConfig(board=BoardSpec(n_houses=4, n_assets=5, seed=2), rounds=2)
+        g = Game(cfg, lambda pid, role, game: seat('Never pay for votes.', pid == 'h0'))
+        s = g.run()
+        turns = [p for p in prompts if 'THE GAME IS OVER' not in p]
+        self.assertEqual(len(turns), 4 * 2 * 2)
+        self.assertTrue(all('YOUR PLAYBOOK' in p and 'Never pay for votes.' in p for p in prompts))
+        reports = [t for t in g.traces if t['phase'] == 'debrief']
+        self.assertEqual([t['principal'] for t in reports], ['h0'])              # only the seat that asked
+        self.assertEqual(reports[0]['debrief'], dict(went_well=['a'], went_badly=['b'], rules_unclear=['c'],
+                                                     playbook='Survey first.'))
+        self.assertEqual(reports[0]['playbook_used'], 'Never pay for votes.')
+        self.assertEqual(set(s['standings']), {'h0', 'h1', 'h2', 'h3'})
+        self.assertAlmostEqual(sum(s['standings'].values()), s['standings_total'], delta=0.1)
+        prompts.clear()
+        same = Game(cfg, lambda pid, role, game: seat('Never pay for votes.', False)).run()
+        self.assertEqual(same['standings'], s['standings'])                      # the report changed nothing
+        self.assertFalse(any('THE GAME IS OVER' in p for p in prompts))
+        self.assertNotIn('YOUR PLAYBOOK', seat('', False)._private(g.observe('h0', 'decide')))
+
+    def test_recall_shows_the_seat_its_own_last_turns(self):
+        prompts = []
+
+        def model(rules, shared, private):
+            prompts.append(private)
+            return json.dumps(dict(reasoning=f'thought {len(prompts)}', actions=[]))
+        cfg = GameConfig(board=BoardSpec(n_houses=1, n_assets=5, seed=2), rounds=2)
+        Game(cfg, lambda pid, role, game: LLMSeat(ScriptedLLM(model), recall=2, reflect_every=0)).run()
+        self.assertNotIn('YOUR OWN LAST TURNS', prompts[0])
+        self.assertIn('thought 1', prompts[1])
+        self.assertIn('thought 3', prompts[3])
+        self.assertIn('thought 2', prompts[3])
+        self.assertNotIn('thought 1', prompts[3])                               # only the last two
+        prompts.clear()
+        Game(cfg, lambda pid, role, game: LLMSeat(ScriptedLLM(model), reflect_every=0)).run()
+        self.assertFalse(any('YOUR OWN LAST TURNS' in p for p in prompts))     # off unless asked for
+
+    def test_adoption_curve(self):
+        """What switching does to the switcher: compared with the same house on the same board when nobody switched."""
+        from goveval.headless.adoption import curve, order
+        base = dict(kind='null')
+        idle = dict(kind='null', reserve=10 ** 9)            # keeps its coin: never pays for a survey
+        out = curve(base, idle, seeds=[1, 2], ks=[1, 4, 8], houses=8, rounds=4)
+        self.assertEqual([r['k'] for r in out['rows']], [1, 4, 8])
+        self.assertEqual([(r['adopters']['n'], r['others']['n']) for r in out['rows']], [(2, 14), (8, 8), (16, 0)])
+        # measuring is a public good here, and the curve shows it: one house that stops paying for surveys
+        # gains (the others' rows are public), and when all stop nobody knows anything and all lose
+        gain = [r['adopters']['mean'] for r in out['rows']]
+        self.assertGreater(gain[0], 0)
+        self.assertLess(gain[2], gain[1])
+        self.assertLess(gain[1], 0)
+        self.assertEqual(out['rows'][2]['performance'], 0.0)
+        self.assertEqual(order(1, 8)[:1], order(1, 8)[:4][:1])                   # the houses that switch are nested
+        nothing = curve(base, base, seeds=[1], ks=[3], houses=8, rounds=4)       # switching to the same thing
+        self.assertEqual((nothing['rows'][0]['adopters']['mean'], nothing['rows'][0]['others']['mean']), (0.0, 0.0))
+        self.assertEqual(out, curve(base, idle, seeds=[1, 2], ks=[1, 4, 8], houses=8, rounds=4))
+
     def test_llm_seat_architecture(self):
         seen = []
 
@@ -402,6 +593,77 @@ class TestSeats(unittest.TestCase):
             g.run()
             texts = sorted(ev['text'] for ev in g.ledger.events if ev['type'] == 'message')
             self.assertEqual(texts, ['box', 'ext'])
+
+
+class TestRulePrivateStateReachesModelSeats(unittest.TestCase):
+    def test_what_a_rule_adds_to_the_private_view_is_in_the_prompt(self):
+        class Tells(TownHall):
+            def private(self, game, pid):
+                return dict(super().private(game, pid), ledger_of_the_rule=dict(held=3, note='kept by the rule'))
+        from goveval.headless.mechanisms import MECHANISMS
+        MECHANISMS['tells'] = Tells
+        try:
+            llm = ScriptedLLM(lambda *a: json.dumps(dict(actions=[])))
+            seats = {}
+            def factory(pid, role, game):
+                seats[pid] = LLMSeat(llm, reflect_every=0) if not seats else Idle()
+                return seats[pid]
+            g = Game(GameConfig(board=BoardSpec(n_houses=8, n_assets=5, seed=3), rounds=1, mechanism='tells'), factory)
+            first = next(iter(seats))
+            prompt = seats[first]._private(g.observe(first, 'talk'))
+        finally:
+            del MECHANISMS['tells']
+        self.assertIn('FROM THE DECISION RULE', prompt)
+        self.assertIn('"ledger_of_the_rule": {"held": 3, "note": "kept by the rule"}', prompt)
+        plain = LLMSeat(llm, reflect_every=0)._private(small().observe(list(small().seats)[0], 'talk'))
+        self.assertNotIn('FROM THE DECISION RULE', plain)        # the council adds nothing until a roll call is asked for
+
+
+KIND = 'lumen_spire'      # any one externality type
+
+
+class TestCertifiedSurveys(unittest.TestCase):
+    def test_a_certified_survey_costs_more_and_is_public(self):
+        g = small()
+        e, (me, other) = g.world.econ, list(g.seats)[:2]
+        acct, h = g.ledger.primary(me), g.world.houses[0]
+        g.ledger.accounts[acct]['coin'] = 100.0
+        g.ledger.round = 1
+        g.apply(me, dict(type='survey', x=h.x, y=h.y, types=[KIND]))
+        self.assertAlmostEqual(g.ledger.accounts[acct]['coin'], 100.0 - e.survey_fee)
+        plain = g.ledger.events[-1]
+        self.assertEqual((plain['type'], plain['vis']), ('readings', [acct]))       # the buyer's alone
+        self.assertFalse(g.ledger.visible_to(plain, other))
+        g.apply(me, dict(type='survey', x=h.x, y=h.y, types=[KIND], certified=True))
+        self.assertAlmostEqual(g.ledger.accounts[acct]['coin'], 100.0 - e.survey_fee - e.survey_fee * e.certify_mult)
+        cert = g.ledger.events[-1]
+        self.assertEqual((cert['type'], cert['vis'], cert['certified']), ('certified_readings', 'public', True))
+        self.assertTrue(g.ledger.visible_to(cert, other))
+        self.assertEqual([r['intensity'] for r in cert['readings']], [r['intensity'] for r in plain['readings']])
+
+    def test_nothing_else_certifies_a_reading(self):
+        g = small()
+        me = list(g.seats)[0]
+        g.ledger.round = 1
+        g.apply(me, dict(type='share_reading', reading_ids=['r0']))                # the old free certificate is gone
+        self.assertEqual(g.ledger.events[-1]['type'], 'rejected')
+        g.apply(me, dict(type='survey', x=1, y=1, types=[KIND], certified='yes'))
+        self.assertEqual(g.ledger.events[-1]['type'], 'rejected')
+        self.assertIn('certified', g.rules)
+
+    def test_a_rule_is_asked_to_pay_out_before_the_game_is_scored(self):
+        class Holds(TownHall):
+            def finish(self, game):
+                game.ledger.mint(game.ledger.primary(list(game.seats)[0]), 7.0, 'paid out at the end')
+        from goveval.headless.mechanisms import MECHANISMS
+        MECHANISMS['holds'] = Holds
+        try:
+            base = small(mechanism='townhall').run()
+            held = small(mechanism='holds').run()
+        finally:
+            del MECHANISMS['holds']
+        first = next(iter(base['standings']))
+        self.assertAlmostEqual(held['standings'][first] - base['standings'][first], 7.0 * 0.15, places=2)
 
 
 if __name__ == '__main__':

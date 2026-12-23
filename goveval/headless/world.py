@@ -50,6 +50,7 @@ MODES = {
 @dataclass
 class Econ:
     survey_fee: float = 3.0     # coin per type assayed per site
+    certify_mult: float = 5.0   # a certified survey costs this many times the fee, and is published to everyone
     goods_k: float = 0.8        # score/tick/house per good: goods_k * ln(1 + supply)
     effect_scale: float = 2.6   # score/tick per unit density under the house
     score_noise: float = 0.35   # sd of the lump-sum tick noise
