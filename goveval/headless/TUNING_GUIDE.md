@@ -134,12 +134,22 @@ Read a row like this:
 | down | any | It costs its holders | Drop it |
 | flat | above zero | Holders gain nothing but the others lose: a way to do better than your neighbours without doing better yourself | Record it. It is a weakness of the current base, and of the rule if the rule lets it pay |
 
+**Before you read a row, check that the holders did what the variant told them**
+(`reports` shows what each house did). A variant its holders ignored scores as "no effect",
+and that says nothing about the advice. It happened to us with an instruction the seats
+seemed to find against their interest: most of them did not carry it out.
+
 The error after ± is over games, because the houses in one game rise and fall together. With
 four games it is rough; a result you mean to build on deserves eight. Any difference smaller
 than the movement between two plays of the same game is noise.
 
 `performance` is in the table so you can see what the group got. It is not what you select
 on.
+
+A later round that keeps the same `shape.base` does not need its own reference games: set
+`"reference": 0` in its round file and score the rounds together
+(`score rounds/round2 rounds/round3`). Reference games are matched to variants by board, so
+never score together rounds whose base, rules text or game shape differ.
 
 ### 5. Test whether the base holds
 
@@ -204,9 +214,21 @@ you can hand to the agent that answers:
 > other file." When they have all returned, run the command again. Stop at `DONE`. Never
 > read a prompt or write an answer yourself.
 
-Two things matter there. Each sub-agent must see one prompt and nothing else, or seats
-learn each other's private information. And the agent running the loop must not answer for
-a seat, or every seat is the same player.
+Three things matter there. Each sub-agent must see one prompt and nothing else, or seats
+learn each other's private information. The agent running the loop must not answer for a
+seat, or every seat is the same player. And a sub-agent that could not be started (agent
+harnesses cap how many run at once) has to be started again until it has run: a seat that
+silently misses a turn is a different game.
+
+Check also what a sub-agent sees before its prompt. A coding agent's sub-agents usually
+start with that agent's standing context: project instruction files, memory, tool lists.
+If any of it describes your rule or your hopes for it, every seat has read it. Run the
+loop from a folder whose instruction files say nothing about the rule, or say in your
+report that the seats had that context.
+
+This route is expensive. A sub-agent carries its harness's own overhead on top of the
+prompt, and in our runs a game cost several times what the same 88 calls cost through a
+key. Use it when it is what you have.
 
 ## What went wrong for us
 
@@ -231,6 +253,10 @@ so take them as warnings, not results.
 ## A playbook to start from
 
 `goveval/headless/tuning/playbook-measure.txt` is where our tuning under majority vote ended.
-Most of it is about measuring and pooling evidence, which every rule needs; one line assumes
-votes. Whether it helps under your rule is the first thing to measure: play it as a variant
-before writing anything of your own.
+Most of it is about measuring and pooling evidence, which every rule needs. Two lines assume
+majority vote: line 2 names `roll_call`, an action of that rule, and line 6 speaks of votes.
+Take those out or reword them for your rule: seats given advice that names an action their
+rule does not have report it as unclear and lose turns to it. Whether the rest helps under
+your rule is the first thing to measure: play it as a variant held by every house before
+writing anything of your own, then add advice about your rule's own actions as the next
+variant.
