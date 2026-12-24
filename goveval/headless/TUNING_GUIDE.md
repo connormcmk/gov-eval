@@ -182,8 +182,55 @@ playbook that only works where it was tuned has learned the boards.
 ### 8. Report
 
 With any result from tuned seats, give: the playbook's text, the score table, the game
-shape, the model, how many games the tuning took, and which boards were kept aside. When
+shape, the model, how many games the tuning took, which boards were kept aside, and the
+`decompose` table for the final games (next section). When
 you compare two rules, give each the same procedure and say how many games each one got.
+
+## Where a game fell short
+
+`performance` is 1 only when the best arrangement is adopted at the first session and held.
+Nobody can know that arrangement by then, because a survey ordered in round 1 comes back
+after the first decision. So every game falls short of 1 for reasons that have nothing to
+do with its rule, and the players' measuring and the rule's deciding are mixed together in
+one number. `decompose` separates them:
+
+```bash
+python3 -m goveval.headless.tuning.decompose rounds/round2/*/
+```
+
+It prints one row per game and a pooled row per round folder:
+
+```
+| game | rule | rows | performance | ceiling | horizon | information | aggregation | play |
+```
+
+| term | what was lost | whose doing |
+|---|---|---|
+| `horizon` | The first round, decided before any survey is back. `ceiling` is 1 minus this: the most any rule could score on that board in that many rounds | Nobody's. It depends on the board and the number of rounds |
+| `information` | Surveys nobody bought. It is the gap between the ceiling and a planner that pools every survey row the seats held between them and picks the arrangement best for everyone | How much the seats measured and shared |
+| `aggregation` | The gap between that planner and the game's own rule applied to seats that each take the side their analyst's estimate favours, and do nothing else | The rule |
+| `play` | The rest: seats that did not act on their own estimates (abstaining, trading, misreading the rule), or did better than them | How the seats used the rule |
+
+The four add up to 1 minus `performance` in every game. Any of them can be negative: a
+lucky guess in round 1 beats the ceiling.
+
+How to use it while tuning:
+
+- Judge a playbook against the `ceiling`, not against 1.
+- A large `information` term means the seats are not measuring. Fix that first: the other
+  terms say little until they do.
+- A large `play` term is the playbook's to fix. `aggregation` is what remains to be said
+  about the rule once the seats know what they want and say so.
+
+**For a rule of your own, `aggregation` prints n/a** until you tell the tool how your rule
+decides when every seat simply takes its own side. That is one function, registered under
+your rule's name in `decompose.SINCERE`; the file's header gives its arguments. A rule in
+which seats stake or bid amounts needs you to say how much a sincere seat puts in, and the
+tool will not guess. Until then `play` holds the two terms together. Seats without an
+analyst leave no estimates in the log, so the term is n/a for them too.
+
+The planner is told where each asset's plume reaches and has only the effects to learn, so
+`information` is a low figure. The file's header lists every assumption.
 
 ## Giving the seats a model
 
@@ -234,7 +281,8 @@ If you are signed in to a vendor's command-line tool, use that before the mailbo
 `command` client, and in our runs it cost far less than sub-agents, though a game took
 longer. When the tool is itself a coding agent, point `argv` at a small wrapper that
 changes to an empty folder and runs it with its tools and settings switched off, so the
-seat sees the game's prompt and nothing else. Run from the repository, it loads the same
+seat sees the game's prompt and nothing else. `tuning/seat-cli.sh` is the one we used; its
+header shows the `client` block. Run from the repository, the tool loads the same
 instruction files a sub-agent does.
 
 ## What went wrong for us

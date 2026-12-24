@@ -318,6 +318,7 @@ class Game:
                     r['id'] = f'r{len(L.readings)}'
                     L.readings[r['id']] = dict(r, owner=pid)
                 if certified:     # paid for at the higher price, and public the moment it is taken
+                    L.log('readings', vis=[frm], readings=rs)     # the buyer's own copy, as for any survey
                     L.log('certified_readings', vis='public', frm=frm, certified=True, readings=rs)
                 else:
                     L.log('readings', vis=[frm], readings=rs)

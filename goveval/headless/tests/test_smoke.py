@@ -640,6 +640,9 @@ class TestCertifiedSurveys(unittest.TestCase):
         self.assertEqual((cert['type'], cert['vis'], cert['certified']), ('certified_readings', 'public', True))
         self.assertTrue(g.ledger.visible_to(cert, other))
         self.assertEqual([r['intensity'] for r in cert['readings']], [r['intensity'] for r in plain['readings']])
+        own = g.ledger.events[-2]              # and the buyer gets its own copy, as for any survey: a seat's
+        self.assertEqual((own['type'], own['vis']), ('readings', [acct]))      # estimates are fed from these
+        self.assertEqual(own['readings'], cert['readings'])
 
     def test_nothing_else_certifies_a_reading(self):
         g = small()

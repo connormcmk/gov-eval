@@ -67,7 +67,7 @@ rule-based players, not people and not language models.
 Python 3, standard library only. Developed on Python 3.14. Run from the repository root.
 
 ```bash
-python3 -m unittest goveval.headless.tests.test_smoke goveval.headless.tests.test_plugin_example goveval.headless.tests.test_tuning
+python3 -m unittest goveval.headless.tests.test_smoke goveval.headless.tests.test_plugin_example goveval.headless.tests.test_tuning goveval.headless.tests.test_decompose
 ```
 ```bash
 python3 -m goveval.headless.run game --houses 20 --seed 1

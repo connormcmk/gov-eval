@@ -14,7 +14,9 @@ DIR/config.json:
      "variant": {...}, "k": 4,            settings laid over the base for the first k houses of this
                                           board's adoption order; "flip": true gives them to the last k,
                                           "adopters": ["h3", ...] names the houses outright
-     "name": "pool-rows"}                 the variant's name in the score table (default: the folder's)
+     "name": "pool-rows",                 the variant's name in the score table (default: the folder's)
+     "game": {"adversary_budget": 0.001}, any further GameConfig settings (an outsider, a rich owner, ...)
+     "adversary": {"kind": "null", "lies": true}}    the outsider's seat, when "game" gives it a budget
 
 Writes DIR/game.jsonl (the full log), DIR/summary.json, then DIR/DONE.
 """
@@ -49,10 +51,13 @@ def play(d: str) -> dict:
     base.update(c.get('base', {}))
     adopters = adopters_of(c)
     pop = dict(citizens=[dict(share=1.0, **base)], seats={h: dict(base, **c.get('variant', {})) for h in adopters})
+    if c.get('adversary'):
+        pop['adversary'] = c['adversary']
     try:
         s = play_game(c['seed'], pop, houses=c['houses'], rounds=c.get('rounds', 5),
                       mechanism=c.get('mechanism', 'townhall'), mechanism_args=c.get('mechanism_args', {}),
-                      concurrency=c.get('concurrency', c['houses']), runlog=os.path.join(d, 'game.jsonl'))
+                      concurrency=c.get('concurrency', c['houses']), runlog=os.path.join(d, 'game.jsonl'),
+                      **c.get('game', {}))
         s['adopters'] = adopters
         with open(os.path.join(d, 'summary.json'), 'w') as f:
             json.dump(s, f, indent=1)
