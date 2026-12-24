@@ -229,8 +229,14 @@ which seats stake or bid amounts needs you to say how much a sincere seat puts i
 tool will not guess. Until then `play` holds the two terms together. Seats without an
 analyst leave no estimates in the log, so the term is n/a for them too.
 
-The planner is told where each asset's plume reaches and has only the effects to learn, so
-`information` is a low figure. The file's header lists every assumption.
+Three limits. The planner is told where each asset's plume reaches and has only the effects
+to learn, so `information` is a low figure. The split between `aggregation` and `play` is
+soft: the sincere side is worked out from the estimates each seat's analyst logged under the
+arrangement the game was actually in, and seats often do better than those estimates;
+`horizon` and `information` do not depend on it. And the tool has been checked only on plain
+games: logs with an outsider, a rich owner or certified surveys are untried. A row marked
+`!` did not reproduce the performance its own log recorded, so do not read it. The file's
+header lists every assumption.
 
 ## Giving the seats a model
 
